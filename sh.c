@@ -187,15 +187,21 @@ int sh_launch(char **args, char* in, char* out){
   }
   else if(pid == 0){  // child
     if(in){
-      close(0);
-      open(out, O_RDONLY);
+      close(0); 
+      if(open(in, O_RDONLY)== -1){
+        printf("Cannot find that file!\n");
+        return 1;
+      }
     }
-    else if(out){
+    if(out){
       close(1);
-      open(out, O_WRONLY);
+      if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
+        printf("Cannot find that file!\n");
+        return 1;
+      }
     }
     execvp(args[0], args); 
-    printf("Not a program dumbass!\n");
+    printf("Not a program!\n");
   }
   else{ //parent
     wait(NULL);
