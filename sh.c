@@ -16,9 +16,10 @@ void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **args);
+int sh_launch(char **args, char* in, char* out);
 int contains_string(char **args, char* s);
-
+char* split(char** args, int redirect_in);
+void print_stuff(char** args);
 int main(int argc, char **argv)
 {
   sh_loop();
@@ -114,72 +115,57 @@ char **sh_split_line(char *line)
   return tokens;
 }
 
+/**
+   @brief Execute shell built-in or launch program.
+   Task
+    - Extend sh_execute to recognize < and > tokens
+
+    (In the child process only)
+    - Close the appropriate standard file descriptor:
+    - close / open to redirect
+
+    - Remove redirection tokens and filenames from 
+      the argument list before calling exec.
+   @param args Null terminated list of arguments.
+   @return 1 if the shell should continue running, 0 if it should terminate
+*/
 int sh_execute(char **args)
 {
   if (args[0] == NULL) {
     return 1;  // An empty command was entered.
   }
 
+  // char *strcpy(char *dest, const char *src);
   int redirect_in = contains_string(args, "<");
   int redirect_out = contains_string(args, ">");
 
-  if(redirect_in >= 0){
-    close(0);
-    open(args[redirect_out - 1], O_RDONLY);
+  char* new_input = NULL;
+  char* new_output = NULL;
+
+  if(redirect_in >=0){
+    new_input = split(args, redirect_in);
   }
-  if(redirect_out >= 0){
-    close(1);
-    open(args[redirect_out + 1], O_WRONLY);
+  if(redirect_out >=0 ){
+    new_output = split(args, redirect_out);
   }
 
-  return sh_launch(args);   // launch
+  return sh_launch(args, new_input, new_output);   // launch
 }
 
-// debug life
-void print_stuff(char **args){
-  printf("args: \n");
-  // arguments
-  for (int i = 0; args[i] != NULL; i++) {
-        printf("arg %d: %s\n", i, args[i]);
-  }
+// Remove element at idx, extract new input / output location
+char* split(char** args, int idx){
+  size_t length = strlen(args[idx + 1]);
+  char *new_location = malloc(length + 1);
+  strcpy(new_location, args[idx+1]); 
+  args[idx] = NULL;
+  return new_location;
 }
 
-
-/*
-Your shell must:
-- Use the UNIX process interface: fork(), exec*() 
-  (preferably a PATH-searching variant such as execvp), wait() or waitpid()
-- Handle execution failures by printing an error message.
-- Return an appropriate value, so the shell loop continues correctly.
-- Execute programs using absolute paths (e.g., /bin/ls)
-- Execute programs using PATH lookup (e.g., ls)
-- Pass arguments correctly to the executed program
-*/
-int sh_launch(char **args){
-  int p[2];
-  pipe(p);
-
-  print_stuff(args);
-
-  int pid = fork();
-  //error
-  if (pid < 0){
-    printf("Error creating child process!\n");
-  }
-  // child
-  else if(pid == 0){
-    execvp(args[0], args); // we assume program is first arg here
-    printf("Not a program dumbass!\n");
-  }
-  //parent
-  else{
-    wait(NULL); // wait for child process to finish
-  }
-  return 1; // return 1 to keep the shell going
-}
-
-// return index of first occurrence of string s in char ** args
-// return -1 if s is not in args.
+/* 
+return index of first occurrence
+of string s in char ** args
+return -1 if s is not in args.
+*/ 
 int contains_string(char **args, char* s){
   // arguments
   for (int i = 0; args[i] != NULL; i++) {
@@ -190,9 +176,57 @@ int contains_string(char **args, char* s){
   return -1;
 }
 
+/*
+Executes a command
+*/
+int sh_launch(char **args, char* in, char* out){
+
+  int pid = fork();
+  if (pid < 0){ //error
+    printf("Error creating child process!\n");
+  }
+  else if(pid == 0){  // child
+    if(in){
+      close(0);
+      open(out, O_RDONLY);
+    }
+    else if(out){
+      close(1);
+      open(out, O_WRONLY);
+    }
+    execvp(args[0], args); 
+    printf("Not a program dumbass!\n");
+  }
+  else{ //parent
+    wait(NULL);
+  }
+  return 1; // return 1 to keep the shell going
+}
+
+
+// debug life
+void print_stuff(char **args){
+  printf("args: \n");
+  // arguments
+  for (int i = 0; args[i] != NULL; i++) {
+    printf("arg %d: %s\n", i, args[i]);
+  }
+}
 
 // Sources:
 
 // HW ASSIGNMENT: https://mars-research.github.io/cs5460/2025/homework/hw1-shell/
 // EXEC: https://www.geeksforgeeks.org/c/exec-family-of-functions-in-c/
-//
+
+
+// remove somthing and keep the rest as part of args
+
+// while(args[idx] != NULL){
+//   if(args[idx+1] == NULL){
+//     args[idx] = NULL;
+//   }
+//   else{
+//     strcpy(args[idx], args[idx+1]);
+//   }
+//   idx++;
+// }
