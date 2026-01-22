@@ -17,7 +17,7 @@ char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
 int sh_launch(char **args);
-void print_stuff(char **args);
+int contains_string(char **args, char* s);
 
 int main(int argc, char **argv)
 {
@@ -119,7 +119,29 @@ int sh_execute(char **args)
   if (args[0] == NULL) {
     return 1;  // An empty command was entered.
   }
+
+  int redirect_in = contains_string(args, "<");
+  int redirect_out = contains_string(args, ">");
+
+  if(redirect_in >= 0){
+    close(0);
+    open(args[redirect_out - 1], O_RDONLY);
+  }
+  if(redirect_out >= 0){
+    close(1);
+    open(args[redirect_out + 1], O_WRONLY);
+  }
+
   return sh_launch(args);   // launch
+}
+
+// debug life
+void print_stuff(char **args){
+  printf("args: \n");
+  // arguments
+  for (int i = 0; args[i] != NULL; i++) {
+        printf("arg %d: %s\n", i, args[i]);
+  }
 }
 
 
@@ -127,56 +149,45 @@ int sh_execute(char **args)
 Your shell must:
 - Use the UNIX process interface: fork(), exec*() 
   (preferably a PATH-searching variant such as execvp), wait() or waitpid()
-
 - Handle execution failures by printing an error message.
-
 - Return an appropriate value, so the shell loop continues correctly.
-
 - Execute programs using absolute paths (e.g., /bin/ls)
-
 - Execute programs using PATH lookup (e.g., ls)
-
 - Pass arguments correctly to the executed program
-
-Example input: utsh$ /bin/ls
-This should execute the program /bin/ls, which should print 
-out the file names in your working directory. You can stop the 
-utsh shell by inputting CTRL_D, which should put you back in 
-your computer's shell.
-
 */
 int sh_launch(char **args){
-  // for now only handle a single program
-  char* program = args[0]; 
-
   int p[2];
   pipe(p);
+
+  print_stuff(args);
 
   int pid = fork();
   //error
   if (pid < 0){
     printf("Error creating child process!\n");
-    return 1; // TODO: is this ok? 
   }
   // child
   else if(pid == 0){
-    execvp(program, args);
+    execvp(args[0], args); // we assume program is first arg here
     printf("Not a program dumbass!\n");
   }
   //parent
   else{
-
+    wait(NULL); // wait for child process to finish
   }
-  wait(NULL); // wait for child process to finish
   return 1; // return 1 to keep the shell going
 }
 
-void print_stuff(char **args){
-  printf("args: \n");
+// return index of first occurrence of string s in char ** args
+// return -1 if s is not in args.
+int contains_string(char **args, char* s){
   // arguments
   for (int i = 0; args[i] != NULL; i++) {
-        printf("%s\n", args[i]);
+    if(strcmp(args[i], s) == 0){
+      return i;
+    }
   }
+  return -1;
 }
 
 
