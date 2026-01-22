@@ -148,7 +148,12 @@ int sh_launch(char **args){
 
   // for now only handle a single program/file
   char* program = args[0]; 
-  char** argv = (char **) args[1];
+  printf("program to run: %s\n", program);
+  printf("args: \n");
+  // arguments
+  for (int i = 0; args[i] != NULL; i++) {
+        printf("%s\n", args[i]);
+    }
 
   int p[2];
   pipe(p);
@@ -164,8 +169,14 @@ int sh_launch(char **args){
   }
   //parent
   else{
-    //printf("howdy\n");
+    printf("I am your father\n");
   }
   wait(NULL); // wait for child process to finish
   return 1;
 }
+
+// Sources:
+
+// HW ASSIGNMENT: https://mars-research.github.io/cs5460/2025/homework/hw1-shell/
+// EXEC: https://www.geeksforgeeks.org/c/exec-family-of-functions-in-c/
+//
