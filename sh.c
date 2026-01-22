@@ -13,10 +13,11 @@
 #define SH_TOK_DELIM " \t\r\n\a"
 
 void sh_loop(void);
-char* sh_read_line();
+char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
 int sh_launch(char **args);
+void print_stuff(char **args);
 
 int main(int argc, char **argv)
 {
@@ -145,15 +146,8 @@ your computer's shell.
 
 */
 int sh_launch(char **args){
-
-  // for now only handle a single program/file
+  // for now only handle a single program
   char* program = args[0]; 
-  printf("program to run: %s\n", program);
-  printf("args: \n");
-  // arguments
-  for (int i = 0; args[i] != NULL; i++) {
-        printf("%s\n", args[i]);
-    }
 
   int p[2];
   pipe(p);
@@ -161,19 +155,30 @@ int sh_launch(char **args){
   int pid = fork();
   //error
   if (pid < 0){
-    return -1;
+    printf("Error creating child process!\n");
+    return 1; // TODO: is this ok? 
   }
   // child
   else if(pid == 0){
-    execv(program, args);
+    execvp(program, args);
+    printf("Not a program dumbass!\n");
   }
   //parent
   else{
-    printf("I am your father\n");
+
   }
   wait(NULL); // wait for child process to finish
-  return 1;
+  return 1; // return 1 to keep the shell going
 }
+
+void print_stuff(char **args){
+  printf("args: \n");
+  // arguments
+  for (int i = 0; args[i] != NULL; i++) {
+        printf("%s\n", args[i]);
+  }
+}
+
 
 // Sources:
 
