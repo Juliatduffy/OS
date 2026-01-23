@@ -194,6 +194,7 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
   if (pid1 < 0){ 
     printf("Error creating child process!\n");
   }
+
   if(pid1 == 0){  
     if(in){
       close(0); 
@@ -202,17 +203,20 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
         return 1;
       }
     }
-    if(out && pipe_idx >= 0){
+    if(out){ // && not piping??
+      //printf("out\n");
       close(1);
       if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
         printf("Cannot find that file!\n");
         return 1;
       }
     }
-    if(pipe_idx){
+    if(pipe_idx >=0 ){
       close(p[0]); // Close unused read end
       dup2(p[1], 1); // Redirect std out to be pipe write end (1 points to pipe now)
       close(p[1]); // Close old pipe write end (we wont use it and could cause us to get stuck waiting)
+      args[pipe_idx] = NULL;
+      execvp(args[0], args); 
     }
     execvp(args[0], args); 
     printf("Not a program!\n");
@@ -235,7 +239,7 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
       close(p[1]); // Close unused write end, bc we will write to std out
       dup2(p[0], 0); // Make 0 / stdin point to pipe read end
       close(p[0]); // close the other fd pointing to pipe read end bc we will use 0 to refer to this
-      execvp(args[0], args); 
+      execvp(args[pipe_idx + 1], args + pipe_idx + 1); 
       printf("Not a program!\n");
     }
     // parent for piped processes 
@@ -248,7 +252,7 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
     }
   }
   // parent for single processes 
-  Wait(NULL);
+  wait(NULL);
   return 1; // return 1 to keep the shell going
 }
 
@@ -258,11 +262,12 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
 
 // debug life
 void print_stuff(char **args){
-  printf("args: \n");
+  printf("PRINT STUFF! args: \n");
   // arguments
   for (int i = 0; args[i] != NULL; i++) {
     printf("arg %d: %s\n", i, args[i]);
   }
+  printf("done\n");
 }
 
 // Sources:
