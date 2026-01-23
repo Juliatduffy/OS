@@ -16,10 +16,11 @@ void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **args, char* in, char* out);
+int sh_launch(char **args, char* in, char* out, int pipe);
 int contains_string(char **args, char* s);
-char* split(char** args, int redirect_in);
+char* trim_command(char** args, int redirect_in);
 void print_stuff(char** args);
+
 int main(int argc, char **argv)
 {
   sh_loop();
@@ -138,22 +139,24 @@ int sh_execute(char **args)
   // char *strcpy(char *dest, const char *src);
   int redirect_in = contains_string(args, "<");
   int redirect_out = contains_string(args, ">");
+  int pipe = contains_string(args, "|");
 
   char* new_input = NULL;
   char* new_output = NULL;
 
+  // for each command:
   if(redirect_in >=0){
-    new_input = split(args, redirect_in);
+    new_input = trim_command(args, redirect_in);
   }
   if(redirect_out >=0 ){
-    new_output = split(args, redirect_out);
+    new_output = trim_command(args, redirect_out);
   }
 
-  return sh_launch(args, new_input, new_output);   // launch
+  return sh_launch(args, new_input, new_output, pipe);   // launch
 }
 
 // Remove element at idx, extract new input / output location
-char* split(char** args, int idx){
+char* trim_command(char** args, int idx){
   size_t length = strlen(args[idx + 1]);
   char *new_location = malloc(length + 1);
   strcpy(new_location, args[idx+1]); 
@@ -178,14 +181,21 @@ int contains_string(char **args, char* s){
 
 /*
 Executes a command
-*/
-int sh_launch(char **args, char* in, char* out){
 
-  int pid = fork();
-  if (pid < 0){ //error
+if we have a pipe | , pass child output into parent input
+*/
+int sh_launch(char **args, char* in, char* out, int pipe_idx){
+
+  int p[2];
+  pipe(p);
+  
+  int pid1 = fork();
+  if (pid1 < 0){ 
     printf("Error creating child process!\n");
   }
-  else if(pid == 0){  // child
+
+  // child 1
+  if(pid1 == 0){  
     if(in){
       close(0); 
       if(open(in, O_RDONLY)== -1){
@@ -200,14 +210,57 @@ int sh_launch(char **args, char* in, char* out){
         return 1;
       }
     }
+    if(pipe_idx){
+      close(p[0]); // Close unused read end
+      dup2(p[1], 1); // Redirect std out to be pipe write end (1 points to pipe now)
+      close(p[1]); // Close old pipe write end (we wont use it and could cause us to get stuck waiting)
+    }
     execvp(args[0], args); 
     printf("Not a program!\n");
   }
-  else{ //parent
-    wait(NULL);
+  
+  // child 2
+  int pid2 = fork();
+
+  if (pid2 < 0){ 
+    printf("Error creating child process!\n");
   }
+
+  if(pid2 == 0){  
+    if(in){
+      close(0); 
+      if(open(in, O_RDONLY)== -1){
+        printf("Cannot find that file!\n");
+        return 1;
+      }
+    }
+    if(out){
+      close(1);
+      if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
+        printf("Cannot find that file!\n");
+        return 1;
+      }
+    }
+    if(pipe_idx){
+      close(p[1]); // Close unused write end, bc we will write to std out
+      dup2(p[0], 0); // Make 0 / stdin point to pipe read end
+      close(p[0]); // close the other fd pointing to pipe read end bc we will use 0 to refer to this
+    }
+    execvp(args[0], args); 
+    printf("Not a program!\n");
+  }
+
+
+  wait(NULL);
+  close(p[0]); // close both pipe end, wait for both children
+  close(p[1]);
+  waitpid(pid1, NULL, 0);
+  waitpid(pid2, NULL, 0);
   return 1; // return 1 to keep the shell going
 }
+
+// redirect child's std out end to pipe's write end
+// redirect parent's read end / std in to pipe's read end
 
 
 // debug life
