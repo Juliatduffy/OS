@@ -189,12 +189,11 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
   int p[2];
   pipe(p);
   
+  // child 1
   int pid1 = fork();
   if (pid1 < 0){ 
     printf("Error creating child process!\n");
   }
-
-  // child 1
   if(pid1 == 0){  
     if(in){
       close(0); 
@@ -203,7 +202,7 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
         return 1;
       }
     }
-    if(out){
+    if(out && pipe_idx >= 0){
       close(1);
       if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
         printf("Cannot find that file!\n");
@@ -220,42 +219,36 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
   }
   
   // child 2
-  int pid2 = fork();
-
-  if (pid2 < 0){ 
-    printf("Error creating child process!\n");
-  }
-
-  if(pid2 == 0){  
-    if(in){
-      close(0); 
-      if(open(in, O_RDONLY)== -1){
-        printf("Cannot find that file!\n");
-        return 1;
-      }
+  if(pipe_idx >= 0) {
+    int pid2 = fork();
+    if (pid2 < 0){ 
+      printf("Error creating child process!\n");
     }
-    if(out){
-      close(1);
-      if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
-        printf("Cannot find that file!\n");
-        return 1;
+    if(pid2 == 0){  
+      if(out){
+        close(1);
+        if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
+          printf("Cannot find that file!\n");
+          return 1;
+        }
       }
-    }
-    if(pipe_idx){
       close(p[1]); // Close unused write end, bc we will write to std out
       dup2(p[0], 0); // Make 0 / stdin point to pipe read end
       close(p[0]); // close the other fd pointing to pipe read end bc we will use 0 to refer to this
+      execvp(args[0], args); 
+      printf("Not a program!\n");
     }
-    execvp(args[0], args); 
-    printf("Not a program!\n");
+    // parent for piped processes 
+    else  {
+      close(p[0]); // close both pipe end, wait for both children
+      close(p[1]);
+      waitpid(pid1, NULL, 0);
+      waitpid(pid2, NULL, 0);
+      return 1; // return 1 to keep the shell going
+    }
   }
-
-
-  wait(NULL);
-  close(p[0]); // close both pipe end, wait for both children
-  close(p[1]);
-  waitpid(pid1, NULL, 0);
-  waitpid(pid2, NULL, 0);
+  // parent for single processes 
+  Wait(NULL);
   return 1; // return 1 to keep the shell going
 }
 
