@@ -16,10 +16,10 @@ void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **, int);
+int sh_launch(char **, char* , char* , int);
 void print_stuff(char** );
 int count_cmds(char**);
-char* split_string_array(char** args, char* s);
+char* parse_redirect(char** args, char* s);
 char** parse_command(char** args);
 
 
@@ -138,31 +138,47 @@ char **sh_split_line(char *line)
 int sh_execute(char **args)
 {
   if (args[0] == NULL) {
-    return 1;  // An empty command was entered.
+    return 1; 
   }
 
+  // parse special tokens (<, >, |)
   int num_commands = count_cmds(args);
+  char* new_input = parse_redirect(args, "<");
+  char* new_output = parse_redirect(args, ">");
 
-  return sh_launch(args, num_commands);
+  return sh_launch(args, new_input, new_output, num_commands);
 }
 
-
-char* split_string_array(char** args, char* s){
-  // arguments
+char* parse_redirect(char** args, char* s){
+  // Look for s, if found, store index of s in idx
   int idx = -1;
   for (int i = 0; args[i] != NULL; i++) {
     if(strcmp(args[i], s) == 0){
       idx = i;
     }
   }
-  // if contains < or > trim the string so the following file is isolated
-  if(idx >=0){
+ 
+  // if args contains s grab the filename after it, set s+1 to be NULL
+  if(idx >= 0){
     size_t length = strlen(args[idx + 1]);
     char *new_location = malloc(length + 1);
     strcpy(new_location, args[idx+1]); 
-    args[idx] = NULL;
+    args[idx + 1] = NULL;
+  
+    // shift all following elements left, overriding s
+    while(args[idx] != NULL){
+      if(args[idx+1] == NULL){
+        args[idx] = NULL;
+      }
+      else{
+        strcpy(args[idx], args[idx+1]);
+      }
+      idx++;
+    }
     return new_location;
   }
+
+  // if s is not contained in string return null
   return NULL;
 }
 
@@ -192,12 +208,8 @@ char** parse_command(char** args){
 /*
 Executes a command. 
 */
-int sh_launch(char **args, int num_commands){
-  if(num_commands == 1){
-    printf("only more than one process supported rn\n");
-    return 1;
-  }
-  else {
+int sh_launch(char **args, char* new_input, char* new_output, int num_commands){
+  
     int pipes[num_commands-1][2];
     for(int i = 0; i < num_commands - 1; i++) {
       pipe(pipes[i]); // add error checking
@@ -211,29 +223,24 @@ int sh_launch(char **args, int num_commands){
         printf("Error creating child process!\n");
       }
       if(pid == 0){ 
-        if(i > 0){
-          int* previous_pipe = pipes[i-1];
-          dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
+        if(num_commands > 1){
+          if(i > 0){
+            int* previous_pipe = pipes[i-1];
+            dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
+          }
+          if(i < num_commands - 1){
+            int* current_pipe = pipes[i];
+            dup2(current_pipe[1], 1);         // if not last command write to current pipe
+          }
         }
-        if(i < num_commands - 1){
-          int* current_pipe = pipes[i];
-          dup2(current_pipe[1], 1);         // if not last command write to current pipe
-        }
-
         // close all unused pipes
         for(int j = 0; j < num_commands-1; j++){
           for(int k = 0; k < 2; k++){
             close(pipes[j][k]);
           }
         }
-        
-        char** next_command = parse_command(args);
-        char** tmp = args;
-        args = next_command;
-        printf("executing: %s\n", tmp[0]);
-        printf("exec args: %s, %s, %s, %s\n", tmp[0], tmp[1], tmp[2], tmp[3]);
-        execvp(tmp[0], tmp); 
-        printf("exec failed");
+        // FIX ME
+        execvp(args[0], args); 
       }
     }
 
@@ -249,8 +256,6 @@ int sh_launch(char **args, int num_commands){
       wait(NULL);
       //printf("child %d done\n", i+1);
     }
-
-  }
   return 1;
 }
 
