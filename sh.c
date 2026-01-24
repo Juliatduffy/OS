@@ -198,14 +198,13 @@ int sh_launch(char **args, int num_commands){
     return 1;
   }
   else {
-    int current_pipe[2];
-    int previous_pipe = 0;
+    int pipes[num_commands-1][2];
+    for(int i = 0; i < num_commands - 1; i++) {
+      pipe(pipes[i]); // add error checking
+    }
     
     // fork for every command
     for(int i = 0; i < num_commands; i++){     
-      char** next_command = parse_command(args);
-      printf("current cmd: %s\n", args[0]);
-      printf("next cmd: %s\n", next_command[0]);
       int pid = fork();
 
       if (pid < 0){ 
@@ -213,30 +212,42 @@ int sh_launch(char **args, int num_commands){
       }
       if(pid == 0){ 
         if(i > 0){
-          dup2(previous_pipe, 0); 
-          close(previous_pipe);         // if not first command read from prev pipe
+          int* previous_pipe = pipes[i-1];
+          dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
         }
         if(i < num_commands - 1){
+          int* current_pipe = pipes[i];
           dup2(current_pipe[1], 1);         // if not last command write to current pipe
         }
 
-        close(current_pipe[0]);
-        close(current_pipe[1]);
-
-        printf("exectuting: %s\n", args[0]);
-        execvp(args[0], args); 
+        // close all unused pipes
+        for(int j = 0; j < num_commands-1; j++){
+          for(int k = 0; k < 2; k++){
+            close(pipes[j][k]);
+          }
+        }
+        
+        char** next_command = parse_command(args);
+        char** tmp = args;
+        args = next_command;
+        printf("executing: %s\n", tmp[0]);
+        printf("exec args: %s, %s, %s, %s\n", tmp[0], tmp[1], tmp[2], tmp[3]);
+        execvp(tmp[0], tmp); 
         printf("exec failed");
       }
-      
-      previous_pipe = current_pipe[0];
-      close(current_pipe[0]); 
-      close(current_pipe[1]);
-      args = next_command;
     }
 
+    // close all pipes in the parent process
+      for(int i = 0; i < num_commands-1; i++){
+        for(int j = 0; j < 2; j++){
+          close(pipes[i][j]);
+        }
+      }
+      
+    // wait for all children to finish in parent
     for (int i = 0; i < num_commands; i++) {
       wait(NULL);
-      printf("child %d done\n", i+1);
+      //printf("child %d done\n", i+1);
     }
 
   }
