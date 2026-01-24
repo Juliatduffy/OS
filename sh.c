@@ -16,10 +16,11 @@ void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **args, char* in, char* out, int pipe);
-int contains_string(char **args, char* s);
-char* trim_command(char** args, int redirect_in);
-void print_stuff(char** args);
+int sh_launch(char **, char*, char*, int);
+int contains_string(char **, char*);
+char* trim_command(char**, int);
+void print_stuff(char** );
+int count_cmds(char**);
 
 int main(int argc, char **argv)
 {
@@ -44,6 +45,9 @@ void sh_loop(void)
   char *line;
   char **args;
   int status;
+
+  // instead, split command into array of string commads
+
 
   do {
     printf("utsh$ ");
@@ -139,7 +143,7 @@ int sh_execute(char **args)
   // char *strcpy(char *dest, const char *src);
   int redirect_in = contains_string(args, "<");
   int redirect_out = contains_string(args, ">");
-  int pipe = contains_string(args, "|");
+  int num_commands = count_cmds(args);
 
   char* new_input = NULL;
   char* new_output = NULL;
@@ -152,7 +156,7 @@ int sh_execute(char **args)
     new_output = trim_command(args, redirect_out);
   }
 
-  return sh_launch(args, new_input, new_output, pipe);   // launch
+  return sh_launch(args, new_input, new_output, num_commands);   // launch
 }
 
 // Remove element at idx, extract new input / output location
@@ -179,12 +183,22 @@ int contains_string(char **args, char* s){
   return -1;
 }
 
+int count_cmds(char** args){
+  int count = 1;
+   for (int i = 0; args[i] != NULL; i++) {
+    if(strcmp(args[i], "|") == 0){
+      count++;
+    }
+  }
+  return count;
+}
+
 /*
 Executes a command
 
 if we have a pipe | , pass child output into parent input
 */
-int sh_launch(char **args, char* in, char* out, int pipe_idx){
+int sh_launch(char **args, char* in, char* out, int num_commands){
 
   int p[2];
   pipe(p);
@@ -211,19 +225,19 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
         return 1;
       }
     }
-    if(pipe_idx >=0 ){
+    if(num_commands > 1){
+      int pipe_idx = contains_string(args, "|");
       close(p[0]); // Close unused read end
       dup2(p[1], 1); // Redirect std out to be pipe write end (1 points to pipe now)
       close(p[1]); // Close old pipe write end (we wont use it and could cause us to get stuck waiting)
       args[pipe_idx] = NULL;
-      execvp(args[0], args); 
     }
-    execvp(args[0], args); 
-    printf("Not a program!\n");
-  }
+      execvp(args[0], args); 
+      printf("Not a program!\n");
+    }
   
   // child 2
-  if(pipe_idx >= 0) {
+  if(num_commands > 1) {
     int pid2 = fork();
     if (pid2 < 0){ 
       printf("Error creating child process!\n");
@@ -236,6 +250,7 @@ int sh_launch(char **args, char* in, char* out, int pipe_idx){
           return 1;
         }
       }
+      int pipe_idx = contains_string(args, "|");
       close(p[1]); // Close unused write end, bc we will write to std out
       dup2(p[0], 0); // Make 0 / stdin point to pipe read end
       close(p[0]); // close the other fd pointing to pipe read end bc we will use 0 to refer to this
