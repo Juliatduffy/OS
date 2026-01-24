@@ -220,8 +220,14 @@ int sh_launch(char **args, char* new_input, char* new_output, int num_commands){
       pipe(pipes[i]); // add error checking
     }
     
+    char** next_command = args;
     // fork for every command
     for(int i = 0; i < num_commands; i++){   
+      
+      args = next_command;
+      if(i < num_commands-1){
+         next_command = parse_command(args);
+      }
 
       int pid = fork();
 
