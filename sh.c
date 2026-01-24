@@ -20,7 +20,7 @@ int sh_launch(char **, char* , char* , int);
 void print_stuff(char** );
 int count_cmds(char**);
 char* parse_redirect(char** args, char* s);
-char** parse_command(char** args);
+char** parse_command(char** args, int, char*);
 
 
 int main(int argc, char **argv)
@@ -197,11 +197,11 @@ int count_cmds(char** args){
 }
 
 // Removes next |, returns pointer to next command
-char** parse_command(char** args){
-  int idx;
+char** parse_command(char** args, int command, char* redirect_in){
+  int idx = 0;
   for (int i = 0; args[i] != NULL; i++) {
     if(strcmp(args[i], "|") == 0){
-      idx = 1;
+      idx = i;
       break;
     }
   }
@@ -212,48 +212,61 @@ char** parse_command(char** args){
 /*
 Executes a command. 
 */
-int sh_launch(char **args, char* in, char* out, int num_commands){
+int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_commands){
   
   int pipes[num_commands-1][2];
   for(int i = 0; i < num_commands - 1; i++) {
     pipe(pipes[i]); // add error checking
   }
-  
+
   char** next_command = args;
   // fork for every command
   for(int i = 0; i < num_commands; i++){   
-
     args = next_command;
     if(i < num_commands-1){
-      next_command = parse_command(args);
+      next_command = parse_command(args, i, redirect_in);
     }
-
     int pid = fork();
 
     if (pid < 0){ 
       printf("Error creating child process!\n");
     }
     if(pid == 0){ 
-        if(i > 0){
-          int* previous_pipe = pipes[i-1];
-          dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
+      // HANDLE REDIRECT  
+      if(redirect_in && i == 0){
+        close(0); 
+        if(open(redirect_in, O_RDONLY) == -1){
+          printf("Cannot find that file!\n");
+          return 1;
         }
-        if(i < num_commands - 1){
-          int* current_pipe = pipes[i];
-          dup2(current_pipe[1], 1);         // if not last command write to current pipe
-        }
-
-        // close all unused pipes
-        for(int j = 0; j < num_commands-1; j++){
-          for(int k = 0; k < 2; k++){
-            close(pipes[j][k]);
-          }
-        }
-        execvp(args[0], args); 
-        //printf("not a program!\n");
-        return 1;
       }
+      if(redirect_out && i == num_commands-1){ 
+        close(1);
+        if(open(redirect_out, O_WRONLY | O_CREAT , 0644) == -1){
+          printf("Cannot find that file!\n");
+          return 1;
+        }
+      }
+      if(i > 0){
+        int* previous_pipe = pipes[i-1];
+        dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
+      }
+      if(i < num_commands - 1){
+        int* current_pipe = pipes[i];
+        dup2(current_pipe[1], 1);         // if not last command write to current pipe
+      }
+      // close all unused pipes
+      for(int j = 0; j < num_commands-1; j++){
+        for(int k = 0; k < 2; k++){
+          close(pipes[j][k]);
+        }
+      }
+      execvp(args[0], args); 
+      printf("Sorry! That command is not supported\n");
+      exit(1);
     }
+  }
+
   // close all pipes in the parent process
   for(int i = 0; i < num_commands-1; i++){
     for(int j = 0; j < 2; j++){
