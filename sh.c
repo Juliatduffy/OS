@@ -143,10 +143,9 @@ int sh_execute(char **args)
 
   // parse special tokens (<, >, |)
   int num_commands = count_cmds(args);
-  // char* new_input = parse_redirect(args, "<");
-  // char* new_output = parse_redirect(args, ">");
-  char* new_input = NULL;
-  char* new_output  = NULL;
+  char* new_input = parse_redirect(args, "<");
+  char* new_output = parse_redirect(args, ">");
+
 
   return sh_launch(args, new_input, new_output, num_commands);
 }
@@ -213,61 +212,58 @@ char** parse_command(char** args){
 /*
 Executes a command. 
 */
-int sh_launch(char **args, char* new_input, char* new_output, int num_commands){
+int sh_launch(char **args, char* in, char* out, int num_commands){
   
-    int pipes[num_commands-1][2];
-    for(int i = 0; i < num_commands - 1; i++) {
-      pipe(pipes[i]); // add error checking
+  int pipes[num_commands-1][2];
+  for(int i = 0; i < num_commands - 1; i++) {
+    pipe(pipes[i]); // add error checking
+  }
+  
+  char** next_command = args;
+  // fork for every command
+  for(int i = 0; i < num_commands; i++){   
+
+    args = next_command;
+    if(i < num_commands-1){
+      next_command = parse_command(args);
     }
-    
-    char** next_command = args;
-    // fork for every command
-    for(int i = 0; i < num_commands; i++){   
-      
-      args = next_command;
-      if(i < num_commands-1){
-         next_command = parse_command(args);
-      }
 
-      int pid = fork();
+    int pid = fork();
 
-      if (pid < 0){ 
-        printf("Error creating child process!\n");
-      }
-      if(pid == 0){ 
-        if(num_commands > 1){
-          if(i > 0){
-            int* previous_pipe = pipes[i-1];
-            dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
-          }
-          if(i < num_commands - 1){
-            int* current_pipe = pipes[i];
-            dup2(current_pipe[1], 1);         // if not last command write to current pipe
-          }
+    if (pid < 0){ 
+      printf("Error creating child process!\n");
+    }
+    if(pid == 0){ 
+        if(i > 0){
+          int* previous_pipe = pipes[i-1];
+          dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
         }
+        if(i < num_commands - 1){
+          int* current_pipe = pipes[i];
+          dup2(current_pipe[1], 1);         // if not last command write to current pipe
+        }
+
         // close all unused pipes
         for(int j = 0; j < num_commands-1; j++){
           for(int k = 0; k < 2; k++){
             close(pipes[j][k]);
           }
         }
-        // FIX ME?
         execvp(args[0], args); 
+        //printf("not a program!\n");
+        return 1;
       }
     }
-
-    // close all pipes in the parent process
-      for(int i = 0; i < num_commands-1; i++){
-        for(int j = 0; j < 2; j++){
-          close(pipes[i][j]);
-        }
-      }
-      
-    // wait for all children to finish in parent
-    for (int i = 0; i < num_commands; i++) {
-      wait(NULL);
-      //printf("child %d done\n", i+1);
+  // close all pipes in the parent process
+  for(int i = 0; i < num_commands-1; i++){
+    for(int j = 0; j < 2; j++){
+      close(pipes[i][j]);
     }
+  }
+  // wait for all children to finish in parent
+  for (int i = 0; i < num_commands; i++) {
+    wait(NULL);
+  }
   return 1;
 }
 

@@ -1,0 +1,8 @@
+2
+a.txt
+dummy
+j,.txt
+sh
+sh.c
+subfolder
+utsh
