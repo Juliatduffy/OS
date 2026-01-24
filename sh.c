@@ -20,7 +20,7 @@ int sh_launch(char **, char* , char* , int);
 void print_stuff(char** );
 int count_cmds(char**);
 char* parse_redirect(char** args, char* s);
-char** parse_command(char** args, int, char*);
+char** parse_command(char** args);
 
 
 int main(int argc, char **argv)
@@ -166,17 +166,19 @@ char* parse_redirect(char** args, char* s){
   }
   // if args contains s grab the filename after it, set s+1 to be NULL
   if(idx >= 0){
+    // extract string into new_location
     size_t length = strlen(args[idx + 1]);
     char *new_location = malloc(length + 1);
     strcpy(new_location, args[idx+1]); 
-    args[idx + 1] = NULL;
-    // shift all following elements left, overriding s
+    
+    // shift everything left by 2!
     while(args[idx] != NULL){
-      if(args[idx+1] == NULL){
+      if(args[idx+2] == NULL){
         args[idx] = NULL;
+        args[idx+1] = NULL;
       }
       else{
-        strcpy(args[idx], args[idx+1]);
+        strcpy(args[idx], args[idx+2]);
       }
       idx++;
     }
@@ -197,7 +199,7 @@ int count_cmds(char** args){
 }
 
 // Removes next |, returns pointer to next command
-char** parse_command(char** args, int command, char* redirect_in){
+char** parse_command(char** args){
   int idx = 0;
   for (int i = 0; args[i] != NULL; i++) {
     if(strcmp(args[i], "|") == 0){
@@ -224,7 +226,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
   for(int i = 0; i < num_commands; i++){   
     args = next_command;
     if(i < num_commands-1){
-      next_command = parse_command(args, i, redirect_in);
+      next_command = parse_command(args);
     }
     int pid = fork();
 
