@@ -16,11 +16,12 @@ void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **, char*, char*, int);
-int contains_string(char **, char*);
-char* trim_command(char**, int);
+int sh_launch(char **, int);
 void print_stuff(char** );
 int count_cmds(char**);
+char* split_string_array(char** args, char* s);
+char** parse_command(char** args);
+
 
 int main(int argc, char **argv)
 {
@@ -140,47 +141,29 @@ int sh_execute(char **args)
     return 1;  // An empty command was entered.
   }
 
-  // char *strcpy(char *dest, const char *src);
-  int redirect_in = contains_string(args, "<");
-  int redirect_out = contains_string(args, ">");
   int num_commands = count_cmds(args);
 
-  char* new_input = NULL;
-  char* new_output = NULL;
-
-  // for each command:
-  if(redirect_in >=0){
-    new_input = trim_command(args, redirect_in);
-  }
-  if(redirect_out >=0 ){
-    new_output = trim_command(args, redirect_out);
-  }
-
-  return sh_launch(args, new_input, new_output, num_commands);   // launch
+  return sh_launch(args, num_commands);
 }
 
-// Remove element at idx, extract new input / output location
-char* trim_command(char** args, int idx){
-  size_t length = strlen(args[idx + 1]);
-  char *new_location = malloc(length + 1);
-  strcpy(new_location, args[idx+1]); 
-  args[idx] = NULL;
-  return new_location;
-}
 
-/* 
-return index of first occurrence
-of string s in char ** args
-return -1 if s is not in args.
-*/ 
-int contains_string(char **args, char* s){
+char* split_string_array(char** args, char* s){
   // arguments
+  int idx = -1;
   for (int i = 0; args[i] != NULL; i++) {
     if(strcmp(args[i], s) == 0){
-      return i;
+      idx = i;
     }
   }
-  return -1;
+  // if contains < or > trim the string so the following file is isolated
+  if(idx >=0){
+    size_t length = strlen(args[idx + 1]);
+    char *new_location = malloc(length + 1);
+    strcpy(new_location, args[idx+1]); 
+    args[idx] = NULL;
+    return new_location;
+  }
+  return NULL;
 }
 
 int count_cmds(char** args){
@@ -193,87 +176,72 @@ int count_cmds(char** args){
   return count;
 }
 
-/*
-Executes a command
-
-if we have a pipe | , pass child output into parent input
-*/
-int sh_launch(char **args, char* in, char* out, int num_commands){
-
-  int p[2];
-  pipe(p);
-  
-  // child 1
-  int pid1 = fork();
-  if (pid1 < 0){ 
-    printf("Error creating child process!\n");
-  }
-
-  if(pid1 == 0){  
-    if(in){
-      close(0); 
-      if(open(in, O_RDONLY)== -1){
-        printf("Cannot find that file!\n");
-        return 1;
-      }
-    }
-    if(out){ // && not piping??
-      //printf("out\n");
-      close(1);
-      if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
-        printf("Cannot find that file!\n");
-        return 1;
-      }
-    }
-    if(num_commands > 1){
-      int pipe_idx = contains_string(args, "|");
-      close(p[0]); // Close unused read end
-      dup2(p[1], 1); // Redirect std out to be pipe write end (1 points to pipe now)
-      close(p[1]); // Close old pipe write end (we wont use it and could cause us to get stuck waiting)
-      args[pipe_idx] = NULL;
-    }
-      execvp(args[0], args); 
-      printf("Not a program!\n");
-    }
-  
-  // child 2
-  if(num_commands > 1) {
-    int pid2 = fork();
-    if (pid2 < 0){ 
-      printf("Error creating child process!\n");
-    }
-    if(pid2 == 0){  
-      if(out){
-        close(1);
-        if(open(out, O_WRONLY | O_CREAT , 0644) == -1){
-          printf("Cannot find that file!\n");
-          return 1;
-        }
-      }
-      int pipe_idx = contains_string(args, "|");
-      close(p[1]); // Close unused write end, bc we will write to std out
-      dup2(p[0], 0); // Make 0 / stdin point to pipe read end
-      close(p[0]); // close the other fd pointing to pipe read end bc we will use 0 to refer to this
-      execvp(args[pipe_idx + 1], args + pipe_idx + 1); 
-      printf("Not a program!\n");
-    }
-    // parent for piped processes 
-    else  {
-      close(p[0]); // close both pipe end, wait for both children
-      close(p[1]);
-      waitpid(pid1, NULL, 0);
-      waitpid(pid2, NULL, 0);
-      return 1; // return 1 to keep the shell going
+// Remove element at idx, extract new input / output location
+char** parse_command(char** args){
+  int idx;
+  for (int i = 0; args[i] != NULL; i++) {
+    if(strcmp(args[i], "|") == 0){
+      idx = 1;
+      break;
     }
   }
-  // parent for single processes 
-  wait(NULL);
-  return 1; // return 1 to keep the shell going
+  args[idx] = NULL;
+  return args+ idx + 1;
 }
 
-// redirect child's std out end to pipe's write end
-// redirect parent's read end / std in to pipe's read end
+/*
+Executes a command. 
+*/
+int sh_launch(char **args, int num_commands){
+  if(num_commands == 1){
+    printf("only more than one process supported rn\n");
+    return 1;
+  }
+  else {
+    int current_pipe[2];
+    int previous_pipe = 0;
+    
+    // fork for every command
+    for(int i = 0; i < num_commands; i++){     
+      char** next_command = parse_command(args);
+      printf("current cmd: %s\n", args[0]);
+      printf("next cmd: %s\n", next_command[0]);
+      int pid = fork();
 
+      if (pid < 0){ 
+        printf("Error creating child process!\n");
+      }
+      if(pid == 0){ 
+        if(i > 0){
+          dup2(previous_pipe, 0); 
+          close(previous_pipe);         // if not first command read from prev pipe
+        }
+        if(i < num_commands - 1){
+          dup2(current_pipe[1], 1);         // if not last command write to current pipe
+        }
+
+        close(current_pipe[0]);
+        close(current_pipe[1]);
+
+        printf("exectuting: %s\n", args[0]);
+        execvp(args[0], args); 
+        printf("exec failed");
+      }
+      
+      previous_pipe = current_pipe[0];
+      close(current_pipe[0]); 
+      close(current_pipe[1]);
+      args = next_command;
+    }
+
+    for (int i = 0; i < num_commands; i++) {
+      wait(NULL);
+      printf("child %d done\n", i+1);
+    }
+
+  }
+  return 1;
+}
 
 // debug life
 void print_stuff(char **args){
@@ -289,16 +257,25 @@ void print_stuff(char **args){
 
 // HW ASSIGNMENT: https://mars-research.github.io/cs5460/2025/homework/hw1-shell/
 // EXEC: https://www.geeksforgeeks.org/c/exec-family-of-functions-in-c/
+// https://stackoverflow.com/questions/60804552/pipe-two-or-more-shell-commands-in-c-using-a-loop 
 
 
-// remove somthing and keep the rest as part of args
-
-// while(args[idx] != NULL){
-//   if(args[idx+1] == NULL){
-//     args[idx] = NULL;
+        
+// HANDLE REDIRECT  
+// char* redirect_in = split_string_array(args, "<");
+// if(redirect_in){
+//   close(0); 
+//   if(open(redirect_in, O_RDONLY)== -1){
+//     printf("Cannot find that file!\n");
+//     return 1;
 //   }
-//   else{
-//     strcpy(args[idx], args[idx+1]);
+// }
+// char* redirect_out = split_string_array(args, ">");
+// if(redirect_out){ 
+//   //printf("out\n");
+//   close(1);
+//   if(open(redirect_out, O_WRONLY | O_CREAT , 0644) == -1){
+//     printf("Cannot find that file!\n");
+//     return 1;
 //   }
-//   idx++;
 // }
