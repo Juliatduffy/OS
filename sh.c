@@ -143,12 +143,20 @@ int sh_execute(char **args)
 
   // parse special tokens (<, >, |)
   int num_commands = count_cmds(args);
-  char* new_input = parse_redirect(args, "<");
-  char* new_output = parse_redirect(args, ">");
+  // char* new_input = parse_redirect(args, "<");
+  // char* new_output = parse_redirect(args, ">");
+  char* new_input = NULL;
+  char* new_output  = NULL;
 
   return sh_launch(args, new_input, new_output, num_commands);
 }
 
+/*
+Looks for token s. If s is found
+  - it is removed from the array (all elements shifted left)
+  - the following token is set to null (the filename for the redirection)
+  - the file to redirect to/from is returned
+*/
 char* parse_redirect(char** args, char* s){
   // Look for s, if found, store index of s in idx
   int idx = -1;
@@ -157,14 +165,12 @@ char* parse_redirect(char** args, char* s){
       idx = i;
     }
   }
- 
   // if args contains s grab the filename after it, set s+1 to be NULL
   if(idx >= 0){
     size_t length = strlen(args[idx + 1]);
     char *new_location = malloc(length + 1);
     strcpy(new_location, args[idx+1]); 
     args[idx + 1] = NULL;
-  
     // shift all following elements left, overriding s
     while(args[idx] != NULL){
       if(args[idx+1] == NULL){
@@ -177,7 +183,6 @@ char* parse_redirect(char** args, char* s){
     }
     return new_location;
   }
-
   // if s is not contained in string return null
   return NULL;
 }
@@ -192,7 +197,7 @@ int count_cmds(char** args){
   return count;
 }
 
-// Remove element at idx, extract new input / output location
+// Removes next |, returns pointer to next command
 char** parse_command(char** args){
   int idx;
   for (int i = 0; args[i] != NULL; i++) {
@@ -216,7 +221,8 @@ int sh_launch(char **args, char* new_input, char* new_output, int num_commands){
     }
     
     // fork for every command
-    for(int i = 0; i < num_commands; i++){     
+    for(int i = 0; i < num_commands; i++){   
+
       int pid = fork();
 
       if (pid < 0){ 
@@ -239,7 +245,7 @@ int sh_launch(char **args, char* new_input, char* new_output, int num_commands){
             close(pipes[j][k]);
           }
         }
-        // FIX ME
+        // FIX ME?
         execvp(args[0], args); 
       }
     }
