@@ -1,3 +1,9 @@
+/**
+ * Author: Julia Duffy
+ * Date: 1/24/26
+ * University of Utah - CS 6460
+ */
+
 #include <stdlib.h>
 #include <unistd.h>
 #include <stdio.h>
@@ -12,7 +18,6 @@
 #define SH_TOK_BUFSIZE 64
 #define SH_TOK_DELIM " \t\r\n\a"
 
-void sh_loop(void);
 char* sh_read_line(void);
 char** sh_split_line(char*);
 int sh_execute(char**);
@@ -23,33 +28,19 @@ char* parse_redirect(char**, char*, int*);
 char** parse_command(char**);
 
 
+/**
+ * This function runs in a loop, and provides a prompt to the user every time the loop executes
+ * Once the user enters a command, 
+ *  - it calls sh_read_line to read the command
+ *  - sh_split_line to parse it
+ *  - and finally sh_execute to execute the command. 
+ * Then the user is given another prompt and the loop repeats.
+ */
 int main(int argc, char **argv)
-{
-  sh_loop();
-  return EXIT_SUCCESS;
-}
-
-/*
-This function runs in a loop, and it provides a prompt to the user every time the loop executes
-
-Once the user enters a command, 
-- it calls sh_read_line to read the command
-- sh_split_line to parse it
-- and finally sh_execute to execute the command. 
-
-It then loops back, trying to do the same thing all over again. Note here that the termination 
-of the loop is dependant on the status variable, which you will have to set appropriately when 
-you write the sh_execute function.
-*/
-void sh_loop(void)
 {
   char *line;
   char **args;
   int status;
-
-  // instead, split command into array of string commads
-
-
   do {
     printf("utsh$ ");
     line = sh_read_line();
@@ -59,6 +50,7 @@ void sh_loop(void)
     free(line);
     free(args);
   } while (status);
+  return EXIT_SUCCESS;
 }
 
 /*
@@ -122,25 +114,14 @@ char **sh_split_line(char *line)
 }
 
 /**
-   @brief Execute shell built-in or launch program.
-   Task
-    - Extend sh_execute to recognize < and > tokens
-
-    (In the child process only)
-    - Close the appropriate standard file descriptor:
-    - close / open to redirect
-
-    - Remove redirection tokens and filenames from 
-      the argument list before calling exec.
-   @param args Null terminated list of arguments.
-   @return 1 if the shell should continue running, 0 if it should terminate
+ * Parse and execute shell commands.
+ * - handles <, >, and | tokens
 */
 int sh_execute(char **args)
 {
   if (args[0] == NULL) {
     return 1; 
   }
-
   int error = 0;
   char* new_input = parse_redirect(args, "<", &error);
   char* new_output = parse_redirect(args, ">", &error);
@@ -148,14 +129,12 @@ int sh_execute(char **args)
     printf("Missing name for redirect.\n");
     return 1;
   }
-  
   int num_commands = count_cmds(args); 
-
   return sh_launch(args, new_input, new_output, num_commands);
 }
 
 /*
-Looks for token s. If s is found
+Looks for token s. If s is found,
   - it is removed from the array (all elements shifted left)
   - the following token is set to null (the filename for the redirection)
   - the file to redirect to/from is returned
@@ -196,6 +175,10 @@ char* parse_redirect(char** args, char* s, int* error){
   return NULL; // no redirect token found
 }
 
+
+/* 
+Counts total number of commands in the argument
+*/
 int count_cmds(char** args){
   int count = 1;
    for (int i = 0; args[i] != NULL; i++) {
@@ -205,8 +188,9 @@ int count_cmds(char** args){
   }
   return count;
 }
-
-// Removes next |, returns pointer to next command
+/* 
+Removes next |, returns pointer to next command
+*/
 char** parse_command(char** args){
   int idx = 0;
   for (int i = 0; args[i] != NULL; i++) {
@@ -238,8 +222,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
   // this loop forks a new child for each command and sets up piping for each child.
   for(int i = 0; i < num_commands; i++){ 
 
-    // this code splits arguments based on where the pipes "|" 
-    // are, keep pointer to next argument.  
+    // split argument based on where the next "|" is and store pointer to next argument.  
     args = next_command;
     if(i < num_commands-1){
       next_command = parse_command(args);
@@ -250,6 +233,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
     // fork error
     if (pid < 0){ 
       printf("Error creating child process!\n");
+      exit(1);
     }
 
     // CHILD PROCESS
@@ -260,7 +244,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
         close(0); 
         if(open(redirect_in, O_RDONLY) == -1){
           printf("Cannot find that file!\n");
-          return 1;
+          exit(1);
         }
       }
       // handle redirect output (only applicable to last command)
@@ -268,7 +252,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
         close(1);
         if(open(redirect_out, O_WRONLY | O_CREAT , 0644) == -1){
           printf("Cannot find that file!\n");
-          return 1;
+          exit(1);
         }
       }
       // everything except first process reads from the previous pipe
@@ -314,18 +298,14 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
   return 1;
 }
 
-
-
-
-
-// debug life
+/* 
+debug vibes
+*/
 void print_stuff(char **args){
-  printf("PRINT STUFF! args: \n");
-  // arguments
+  printf("PRINT STUFF\n");
   for (int i = 0; args[i] != NULL; i++) {
     printf("arg %d: %s\n", i, args[i]);
   }
-  printf("done\n");
 }
 
 // Sources:
@@ -334,23 +314,3 @@ void print_stuff(char **args){
 // EXEC: https://www.geeksforgeeks.org/c/exec-family-of-functions-in-c/
 // https://stackoverflow.com/questions/60804552/pipe-two-or-more-shell-commands-in-c-using-a-loop 
 
-
-        
-// HANDLE REDIRECT  
-// char* redirect_in = split_string_array(args, "<");
-// if(redirect_in){
-//   close(0); 
-//   if(open(redirect_in, O_RDONLY)== -1){
-//     printf("Cannot find that file!\n");
-//     return 1;
-//   }
-// }
-// char* redirect_out = split_string_array(args, ">");
-// if(redirect_out){ 
-//   //printf("out\n");
-//   close(1);
-//   if(open(redirect_out, O_WRONLY | O_CREAT , 0644) == -1){
-//     printf("Cannot find that file!\n");
-//     return 1;
-//   }
-// }
