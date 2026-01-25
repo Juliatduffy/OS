@@ -19,8 +19,8 @@ int sh_execute(char**);
 int sh_launch(char **, char* , char* , int);
 void print_stuff(char** );
 int count_cmds(char**);
-char* parse_redirect(char** args, char* s);
-char** parse_command(char** args);
+char* parse_redirect(char**, char*, int*);
+char** parse_command(char**);
 
 
 int main(int argc, char **argv)
@@ -141,11 +141,15 @@ int sh_execute(char **args)
     return 1; 
   }
 
-  // parse special tokens (<, >, |)
-  int num_commands = count_cmds(args);
-  char* new_input = parse_redirect(args, "<");
-  char* new_output = parse_redirect(args, ">");
-
+  int error = 0;
+  char* new_input = parse_redirect(args, "<", &error);
+  char* new_output = parse_redirect(args, ">", &error);
+  if(error){
+    printf("Missing name for redirect.\n");
+    return 1;
+  }
+  
+  int num_commands = count_cmds(args); 
 
   return sh_launch(args, new_input, new_output, num_commands);
 }
@@ -156,22 +160,27 @@ Looks for token s. If s is found
   - the following token is set to null (the filename for the redirection)
   - the file to redirect to/from is returned
 */
-char* parse_redirect(char** args, char* s){
-  // Look for s, if found, store index of s in idx
+char* parse_redirect(char** args, char* s, int* error){
+  // Look for redirect token s
   int idx = -1;
   for (int i = 0; args[i] != NULL; i++) {
     if(strcmp(args[i], s) == 0){
       idx = i;
     }
   }
-  // if args contains s grab the filename after it, set s+1 to be NULL
+  // if args contains redirect token 
   if(idx >= 0){
-    // extract string into new_location
+    // signal error if no file given
+    if(args[idx + 1] == NULL) {
+      *error = 1;
+      return NULL;
+    };
+    // extract file name into new_location
     size_t length = strlen(args[idx + 1]);
-    char *new_location = malloc(length + 1);
-    strcpy(new_location, args[idx+1]); 
+    char *file_name = malloc(length + 1);
+    strcpy(file_name, args[idx+1]); 
     
-    // shift everything left by 2!
+    // shift everything left by 2
     while(args[idx] != NULL){
       if(args[idx+2] == NULL){
         args[idx] = NULL;
@@ -182,10 +191,9 @@ char* parse_redirect(char** args, char* s){
       }
       idx++;
     }
-    return new_location;
+    return file_name;
   }
-  // if s is not contained in string return null
-  return NULL;
+  return NULL; // no redirect token found
 }
 
 int count_cmds(char** args){
@@ -216,25 +224,38 @@ Executes a command.
 */
 int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_commands){
   
+  // create N-1 pipes where N is the number of commands we must run
   int pipes[num_commands-1][2];
   for(int i = 0; i < num_commands - 1; i++) {
-    pipe(pipes[i]); // add error checking
+    if(pipe(pipes[i]) == -1) {
+      printf("Error creating pipe!\n");
+      exit(1);
+    }
   }
-
+  // store a pointer to the next command
   char** next_command = args;
-  // fork for every command
-  for(int i = 0; i < num_commands; i++){   
+
+  // this loop forks a new child for each command and sets up piping for each child.
+  for(int i = 0; i < num_commands; i++){ 
+
+    // this code splits arguments based on where the pipes "|" 
+    // are, keep pointer to next argument.  
     args = next_command;
     if(i < num_commands-1){
       next_command = parse_command(args);
     }
+    // fork a new process
     int pid = fork();
 
+    // fork error
     if (pid < 0){ 
       printf("Error creating child process!\n");
     }
+
+    // CHILD PROCESS
     if(pid == 0){ 
-      // HANDLE REDIRECT  
+
+      // handle redirect input (only applicable to first command)
       if(redirect_in && i == 0){
         close(0); 
         if(open(redirect_in, O_RDONLY) == -1){
@@ -242,6 +263,7 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
           return 1;
         }
       }
+      // handle redirect output (only applicable to last command)
       if(redirect_out && i == num_commands-1){ 
         close(1);
         if(open(redirect_out, O_WRONLY | O_CREAT , 0644) == -1){
@@ -249,13 +271,17 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
           return 1;
         }
       }
+      // everything except first process reads from the previous pipe
       if(i > 0){
         int* previous_pipe = pipes[i-1];
-        dup2(previous_pipe[0], 0);          // if not first command read from prev pipe
+        close(0);
+        dup(previous_pipe[0]);         
       }
+      // everything except last process writes to a new pipe
       if(i < num_commands - 1){
         int* current_pipe = pipes[i];
-        dup2(current_pipe[1], 1);         // if not last command write to current pipe
+        close(1);
+        dup(current_pipe[1]);         
       }
       // close all unused pipes
       for(int j = 0; j < num_commands-1; j++){
@@ -263,11 +289,14 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
           close(pipes[j][k]);
         }
       }
+      // execute the current process, return error if there is an issue
       execvp(args[0], args); 
-      printf("Sorry! That command is not supported\n");
+      printf("Sorry! That command is not supported.\n");
       exit(1);
     }
   }
+
+  // PARENT PROCESS
 
   // close all pipes in the parent process
   for(int i = 0; i < num_commands-1; i++){
@@ -275,12 +304,19 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
       close(pipes[i][j]);
     }
   }
+
   // wait for all children to finish in parent
   for (int i = 0; i < num_commands; i++) {
     wait(NULL);
   }
+
+  // return 1 to keep the shell going
   return 1;
 }
+
+
+
+
 
 // debug life
 void print_stuff(char **args){
