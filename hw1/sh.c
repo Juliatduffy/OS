@@ -19,14 +19,17 @@
 #define SH_TOK_DELIM " \t\r\n\a"
 
 char* sh_read_line(void);
-char** sh_split_line(char*);
 int sh_execute(char**);
-int sh_launch(char **, char* , char* , int);
+int sh_launch(char **, char* , char* , int, int);
 void print_stuff(char** );
 int count_cmds(char**);
-char* parse_redirect(char**, char*, int*);
+char* parse_on_token(char**, char*, int*);
 char** parse_command(char**);
+char** split_line(char*, int*, char*);
 
+char * history[10];
+int history_amount_allocated = 0;
+int history_cmd_count = 0;
 
 /**
  * This function runs in a loop, and provides a prompt to the user every time the loop executes
@@ -38,51 +41,49 @@ char** parse_command(char**);
  */
 int main(int argc, char **argv)
 {
-  char *line;
-  char **args;
+  char* line;
+  char** commands;
+  char** args;
+  int num_args = 0;
   int status;
   do {
+    sleep(.2);
     printf("utsh$ ");
     line = sh_read_line();
-    args = sh_split_line(line);
-    status = sh_execute(args);
 
-    free(line);
-    free(args);
+    // handle history
+    history[history_cmd_count] = malloc(strlen(line) * sizeof(char));
+    strcpy(history[history_cmd_count], line);
+    history_cmd_count++;
+
+    // handle multiple commands
+    commands = split_line(line, &num_args, ";");
+    for(int i = 0; i < num_args; i++) {
+      // split up command into tokens
+      args = split_line(commands[i], NULL, SH_TOK_DELIM);
+      // execute command
+      status = sh_execute(args);
+      free(args);
+    }
+    free(commands);
+   
   } while (status);
+
+  // free history before exiting
+  for(int i = 0; i < history_cmd_count; i++){
+    free(history[i]);
+  }
   return EXIT_SUCCESS;
 }
 
-/*
-Use getline to get one line of user input, with spaces. 
-EOF exits the shell. An EOF can be sent using CTRL_D.
-*/
-char *sh_read_line(void)
-{
-  char *line = NULL;
-  size_t bufsize = 0;  // have getline allocate a buffer for us
-
-  if (getline(&line, &bufsize, stdin) == -1) {
-    if (feof(stdin))  // EOF
-    {
-      fprintf(stderr, "EOF\n");
-      exit(EXIT_SUCCESS);
-    } else {
-      fprintf(stderr, "Value of errno: %d\n", errno);
-      exit(EXIT_FAILURE);
-    }
-  }
-  return line;
-}
-
-/*
-Splits the input string into tokens, using whitespace as the delimiter.
-A null terminator '\0' is placed at the end of each token.
-*/
-char **sh_split_line(char *line)
-{
+/**
+ *  Separates the given string "args" into an array of strings, 
+ *  separating by a given delimiter.
+ */
+char** split_line(char* line, int* num_commands, char* delim){
   int bufsize = SH_TOK_BUFSIZE;
   int position = 0;
+  if(num_commands) *num_commands = 1;
   char **tokens = malloc(bufsize * sizeof(char *));
   char *token, **tokens_backup;
 
@@ -91,9 +92,10 @@ char **sh_split_line(char *line)
     exit(EXIT_FAILURE);
   }
 
-  token = strtok(line, SH_TOK_DELIM);
+  token = strtok(line, delim);
   while (token != NULL) {
     tokens[position] = token;
+    if(num_commands) (*num_commands)++;
     position++;
 
     if (position >= bufsize) {
@@ -107,10 +109,33 @@ char **sh_split_line(char *line)
       }
     }
 
-    token = strtok(NULL, SH_TOK_DELIM);
+    token = strtok(NULL, delim);
   }
   tokens[position] = NULL;
   return tokens;
+}
+
+
+/*
+Use getline to get one line of user input, with spaces. 
+EOF exits the shell. An EOF can be sent using CTRL_D.
+*/
+char *sh_read_line(void)
+{
+  char *line = NULL;
+  size_t bufsize = 0;  // have getline allocate a buffer for us
+
+  if (getline(&line, &bufsize, stdin) == -1) {
+    if (feof(stdin))  // EOF
+    {
+      //fprintf(stderr, "EOF\n");
+      exit(EXIT_SUCCESS);
+    } else {
+      fprintf(stderr, "Value of errno: %d\n", errno);
+      exit(EXIT_FAILURE);
+    }
+  }
+  return line;
 }
 
 /**
@@ -122,15 +147,55 @@ int sh_execute(char **args)
   if (args[0] == NULL) {
     return 1; 
   }
+
+  int bg = 0;
+
+  // parse for history and &
+  for (int i = 0; args[i] != NULL; i++) {
+    if(strcmp(args[i], "history") == 0){
+      for(int i = 0; i < history_cmd_count; i++){
+        printf("%d %s",i+1, history[i]);
+      }
+      return 1;
+    }
+    else if(strcmp(args[i], "&") == 0){
+      if(args[i+1] == NULL ){
+        bg = 1;
+        args[i] = NULL;
+      }
+      else{
+        printf("Invalid use of &\n");
+        return 1;
+      }
+    }
+  }
+
+  // parse for redirect tokens
   int error = 0;
-  char* new_input = parse_redirect(args, "<", &error);
-  char* new_output = parse_redirect(args, ">", &error);
+  char* new_input = parse_on_token(args, "<", &error);
+  char* new_output = parse_on_token(args, ">", &error);
   if(error){
     printf("Missing name for redirect.\n");
     return 1;
   }
+  
+  // parse for cd
+  char* cd_path = parse_on_token(args, "cd", &error);
+  if(cd_path){
+    if(error){
+       printf("Missing path for cd.\n");
+       return 1;
+    }
+    else if(chdir(cd_path) < 0) {
+      printf("Cannot cd %s\n", cd_path);
+      return 1;
+    }
+  }
+
+  // count number of commands (# pipes + 1)
   int num_commands = count_cmds(args); 
-  return sh_launch(args, new_input, new_output, num_commands);
+
+  return sh_launch(args, new_input, new_output, num_commands, bg);
 }
 
 /*
@@ -139,7 +204,7 @@ Looks for token s. If s is found,
   - the following token is set to null (the filename for the redirection)
   - the file to redirect to/from is returned
 */
-char* parse_redirect(char** args, char* s, int* error){
+char* parse_on_token(char** args, char* s, int* error){
   // Look for redirect token s
   int idx = -1;
   for (int i = 0; args[i] != NULL; i++) {
@@ -206,7 +271,7 @@ char** parse_command(char** args){
 /*
 Executes a command. 
 */
-int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_commands){
+int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_commands, int bg){
   
   // create N-1 pipes where N is the number of commands we must run
   int pipes[num_commands-1][2];
@@ -289,9 +354,11 @@ int sh_launch(char **args, char* redirect_in, char* redirect_out, int num_comman
     }
   }
 
-  // wait for all children to finish in parent
-  for (int i = 0; i < num_commands; i++) {
-    wait(NULL);
+  if(!bg){
+    // wait for all children to finish in parent
+    for (int i = 0; i < num_commands; i++) {
+      wait(NULL);
+    }
   }
 
   // return 1 to keep the shell going

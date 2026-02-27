@@ -1,0 +1,100 @@
+     4	9:24	./puzzle
+     5	23:53	gdb
+     6	20:10	racket show-image.rkt --png motion.gradient.image
+     7	20:11	./driver -i -m gradient
+     8	20:11	ls *.image
+     9	20:12	racket show-image.rkt --png motion_result_96.image
+    10	20:12	racket show-image.rkt --png motion_expected_96.image
+    11	20:12	motion_result_96.image.png
+    12	20:12	motion_expected_96.image.png
+    13	20:12	display motion_result_96.image.png
+    14	20:12	display motion_expected_96.image.png
+    15	20:56	make clean && make driver
+    16	6:39	cd ~/perflab-handout-release
+    17	6:40	maek clean
+    18	6:40	make driver
+    19	7:49	callgrind_annotate callgrind.out.12345 | less
+    20	7:57	make cleanmake driver./driver -g
+    21	7:57	make CFLAGS="-O2 -g"
+    22	7:58	callgrind_annotate callgrind.out.304159 | less
+    23	7:58	valgrind --tool=callgrind ./driver
+    24	8:00	callgrind_annotate callgrind.out.304314 | less
+    25	8:04	valgrind --tool=cachegrind ./driver
+    26	8:04	cg_annotate cachegrind.out.*
+    27	8:25	make'
+    28	8:29	ssh lab1-2
+    29	8:29	cd cs4400/A3
+    30	10:18	make clean'
+    31	13:17	mak
+    32	14:29	maek
+    33	18:19	cscs4400
+    34	22:50	cd A3
+    35	22:50	cd perflab-handout-release
+    36	22:51	./driver -g
+    37	22:57	./driver -g -m gradient -i
+    38	22:59	racket show-image.rkt --png output_512.image
+    39	23:00	./driver
+    40	10:57	gcc -o tsh ./tsh
+    41	5:50	gcc -o check_size check_size.c fsecs.h fcyc.h clock.h memlib.h config.h mm.h
+    42	6:51	./mdriver-V
+    43	21:46	tmux
+    44	21:46	nvim mm.c
+    45	21:47	make && make clean && ./mdriver -V
+    46	21:47	make clean && make && ./mdriver -V
+    47	21:49	make && ./mdriver -V
+    48	18:44	git add .
+    49	18:44	git commit -m "18/100 lez go baby"
+    50	18:44	git push
+    51	18:54	gcc -o check_size check_size.c
+    52	18:54	./check_size
+    53	23:00	exit
+    54	21:24	gcc -o test test.c
+    55	8:09	printf ( "Address of bp: %p \n", bp ) ;
+    56	6:51	make clea
+    57	21:55	reset'
+    58	22:19	./mdriver
+    59	22:36	printf ( "block addr: %p\n", ptr ) ;
+    60	22:51	make test
+    61	22:54	./test
+    62	7:05	./mdriver -f traces/short2-bal.rep
+    63	7:08	./mdriver -f traces/short1-bal.rep
+    64	7:41	ssh lab 1-1
+    65	7:51	./mdriver -f traces/binary-bal.rep
+    66	7:51	gprof ./mdriver > binary-bal.txt
+    67	8:50	./mdriver -f traces/amptjp-bal
+    68	8:51	./mdriver -f traces/amptjp-bal.rep
+    69	8:52	gprof ./mdriver > amptjp-bal.txt
+    70	9:15	./mdriver -V
+    71	20:39	reset
+    72	8:14	ssh lab1-1
+    73	8:15	cdA5
+    74	8:15	cdv A5
+    75	8:30	ssh lab1-22
+    76	8:30	cd A5
+    77	8:35	cd malloclab-handout
+    78	8:42	make clean
+    79	8:48	make
+    80	8:48	./mdriver -l
+    81	17:58	cd4400
+    82	17:58	cd 4400
+    83	17:59	cd ..
+    84	17:59	cd cs4400
+    85	17:59	cd A1
+    86	17:59	ls
+    87	18:19	emacs simulator.c
+    88	15:23	echo < a.txt
+    89	15:23	cat < a.txt
+    90	16:06	echo "utsh is cool" > x.txt
+    91	22:43	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-btakrvnh.na4
+    92	22:45	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-vrw5y4fq.enl
+    93	22:46	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-ayixwjtm.uy0
+    94	22:48	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-4mw5r4hh.vsr
+    95	22:59	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-l5nf4dea.dfw
+    96	23:08	echo -e "b\na\nb" | sort
+    97	8:35	ls | sort
+    98	8:38	ls | sort | uniq
+   101	10:14	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-1qz1pabf.yup
+   104	10:15	/usr/bin/env /bin/sh /tmp/Microsoft-MIEngine-Cmd-hxxspekw.eqk
+   107	10:16	gcc sh.c -o utsh
+   108	10:16	./utsh
+   109	10:17	history > j.txt

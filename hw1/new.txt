@@ -1,0 +1,13 @@
+2
+a.txt
+d.txt
+dummy
+h.txt
+j,.txt
+m.txt
+new.txt
+sh
+sh.c
+subfolder
+utsh
+x.txt
