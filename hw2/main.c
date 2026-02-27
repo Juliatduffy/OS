@@ -150,7 +150,7 @@ static size_t page_align(size_t v) {
     return (v + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 }
 
-// This function is used to load an array of entries from the file into 
+// This function is used to load an array of entries from the file into
 // loader memory. It is used to access our program headers and section headers
 void *load_multiple(FILE *f, size_t offset, size_t size,
                     size_t entry_size, size_t *num_ptr) {
@@ -204,11 +204,6 @@ static const char *default_func_for_file(const char *filename) {
 }
 
 int main(int argc, char* argv[]) {
-    // Argument handling:
-    //   ./main elf                 -> calls add
-    //   ./main elf1                -> calls linear_transform
-    //   ./main elf_extra_credit    -> calls linear_transform
-    //   ./main <elf> <funcname>    -> calls funcname
     const char *filename = NULL;
     const char *funcname = NULL;
 
@@ -234,7 +229,7 @@ int main(int argc, char* argv[]) {
     size_t min_vaddr = UINT64_MAX;
 
     // Open the ELF file and read the raw bytes from disk
-    FILE* f = fopen(filename, "r");
+    FILE* f = fopen(filename, "rb");  // CHANGED: open in binary mode
     if (!f) {
         ABORT("open failed\n");
     }
@@ -272,11 +267,10 @@ int main(int argc, char* argv[]) {
 
     // Allocate a chunk of virtual memory for our program
     load_base = mmap(NULL, page_align(max_vaddr - min_vaddr),
-                     PROT_READ | PROT_WRITE | PROT_EXEC,
-                     MAP_ANONYMOUS | MAP_PRIVATE, 0, 0); // Allocate Memory
+                 PROT_READ | PROT_WRITE | PROT_EXEC,
+                 MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 
-    printf("entry runtime address = %p\n",
-       (uint8_t*)load_base + (elf.e_entry - min_vaddr));
+    if (load_base == MAP_FAILED) ABORT("mmap failed\n");
 
     // Now copy each loadable segment into memory.
     for (int i = 0; i < elf.e_phnum; i++) {
@@ -296,25 +290,6 @@ int main(int argc, char* argv[]) {
     }
     free(phs);
 
-    // Compute runtime entry address
-    uint8_t *addr = (uint8_t*)load_base + (elf.e_entry - min_vaddr);
-
-    // cast the addr to a function ptr
-    int (*entry_point)(int,int) = (int(*)(int,int)) addr;
-
-    // Jump into the loaded code.
-    if (entry_point) {
-            add = entry_point;
-            ret = add(1, 2);
-            printf("add:%d\n", ret);
-    }
-    return 0;
-
-    // ###########################################################
-        // PERFORM RELOCATION BELOW (NEEDED FOR elf1.c)
-        // Below sections can be commented out for Part 1, as no relocations are applied
-    // ###########################################################
-
     if (elf.e_shentsize != sizeof(Elf64_Shdr)) {
         ABORT("Unexpected SHDR size\n");
     }
@@ -324,17 +299,16 @@ int main(int argc, char* argv[]) {
 
     // INITIALIZE VARIABLES FOR RELOCATION:
 
-    // counters for rels, relas, syms we need these for do malloc/load_multiple 
+    // counters for rels, relas, syms we need these for do malloc/load_multiple
     // where we are givem a pointer to an array, and we need to know how far to loop
     size_t relnum = 0, num_syms = 0, relanum = 0;
 
-    // rels and relas are both pointers to an array of relocation entries from SHT_REL and SHT_RELA 
-    // relas entries have an with an explicit addend (r_addend) and is most common in xv6. In rels 
-    // entries we would have to compute the addend ourselves. addend = offset into virtual memory
+    // rels and relas are both pointers to an array of relocation entries from SHT_REL and SHT_RELA
+    // relas entries have an with an explicit addend (r_addend) and is most common in xv6. rels do not have this.
     Elf64_Rela *relas = NULL;
     Elf64_Rel *rels = NULL;
 
-    // Pointer to the symbol table SHT_SYMTAB. In some relocations we will be given an index into 
+    // Pointer to the symbol table SHT_SYMTAB. In some relocations we will be given an index into
     // this table to relocate however R_X86_64_RELATIVE usually does not need symbols
     Elf64_Sym *syms = NULL;
 
@@ -342,7 +316,7 @@ int main(int argc, char* argv[]) {
     // usually a symbol name is read as: &strtab[syms[i].st_name]
     char *strtab = NULL;
 
-    // ELF files can contain multiple SHT_STRTAB sections. This flag is used to track whether 
+    // ELF files can contain multiple SHT_STRTAB sections. This flag is used to track whether
     // we already found the string table we want, so we don’t accidentally overwrite it
     bool string_table = false;
 
@@ -352,40 +326,56 @@ int main(int argc, char* argv[]) {
         Elf64_Shdr *sh = shs + i;
         switch (sh->sh_type) {
             case SHT_REL:
-                // TO DO...
+                rels =load_multiple(f, sh->sh_offset, sh->sh_size, sizeof(Elf64_Rel), &relnum);
+                break;
+            case SHT_RELA:
+                relas =load_multiple(f, sh->sh_offset, sh->sh_size, sizeof(Elf64_Rela), &relanum);
+                break;
             case SHT_SYMTAB:
-                // TO DO...
+                syms = load_multiple(f, sh->sh_offset, sh->sh_size, sizeof(Elf64_Sym), &num_syms);
+                break;
             case SHT_STRTAB:
-                // TO DO...
-  }
+                strtab = load_multiple(f, sh->sh_offset, sh->sh_size, sizeof(char), NULL);
+        }
     }
     free(shs);
-
 
     uint64_t delta = (uint64_t)load_base - min_vaddr;
 
     if (relas) {
         for (size_t j = 0; j < relanum; ++j) {
-            if (type == R_X86_64_RELATIVE) {
-                // Apply relocations
+            // r_info packs: (sym_index << 32) | type
+            uint32_t type = ELF64_R_TYPE(relas[j].r_info);
+
+            if (type != R_X86_64_RELATIVE) {
+                continue;
             }
+
+            // r_offset is the ELF virtual address of the 8-byte slot that contains
+            // the absolute address we need to relocate
+            uint64_t *location = (uint64_t *)((uint8_t *)load_base + (relas[j].r_offset - min_vaddr));
+
+            // r_addend is the original ELF virtual address that was written at r_offset. Here
+            // we need to convert it to the correct runtime address based on load_base
+            uint64_t value = (uint64_t)load_base + (relas[j].r_addend - min_vaddr);
+
+            *location = value;
         }
         free(relas);
     }
 
+    uint8_t *entry_addr = (uint8_t*)load_base + (elf.e_entry - min_vaddr);
+
+    if (strcmp(funcname, "add") == 0) {
+        add = (int(*)(int,int))entry_addr;
+        ret = add(1,2);
+        printf("add:%d\n", ret); 
+    } else if (strcmp(funcname, "linear_transform") == 0) {
+        linear_transform = (int(*)(int))entry_addr;
+        ret = linear_transform(5); 
+        printf("linear_transform'd to :%d\n", ret);
+    }
+
     fclose(f);
-
-    LOG("Loaded binary\n");
-
-    // Call Funtion, add or linear_transform
-    // Example:
-    // if (strcmp(funcname, "add") == 0) {
-    //     add = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
-    //     ret = add(1, 2);
-    // } else if (strcmp(funcname, "linear_transform") == 0) {
-    //     linear_transform = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
-    //     ret = linear_transform(4);
-    // }
-
     return 0;
 }

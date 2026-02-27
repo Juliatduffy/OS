@@ -1,3 +1,23 @@
+/////////////////////////// PART 1 ///////////////////////////
+
+In Part 1, I implemented a basic ELF loader that reads the ELF header, loads all PT_LOAD segments into memory using mmap(), and then jumps to the entry point of the program. Because the file elf.c does not have any global variables that require relocation, we return from the ELF loader early before the unimplemented relocation step.
+
+I first iterate through the program header table to determine the minimum and maximum virtual addresses used by all PT_LOAD segments. This allows me to compute how much memory I need to allocate.
+
+I then call mmap() to allocate a contiguous block of executable memory. Since mmap() chooses an arbitrary base address, the program is not loaded at the virtual addresses it was originally linked for. Because of this I had to compute where it should go inside the allocated region using:
+
+load_base + (p_vaddr - min_vaddr)
+
+This effectively shifts the ELF’s expected virtual address layout into the region returned by mmap().
+
+Finally, I compute the runtime entry point using:
+
+entry_runtime = load_base + (e_entry - min_vaddr)
+
+and cast it to a function pointer.
+
+/////////////////////////// PART 2 ///////////////////////////
+
 When running elf1, the program crashes with a segmentation fault at the following instruction:
 -> 0x7ffff77f5311: mov eax, DWORD PTR [rax]
 
@@ -12,12 +32,31 @@ c = 0x201004
 d = 0x201008
 
 where a, b, and c are global variables in elf1.c. This makes sense when you use readelf to investigate the elf header. 
+
 By looking at the ELF header you can see that in our program .data starts at 0x201000 and .bss starts at 0x201008. 
 
 So in the line that causes the program to crash, 0x201004 is the virtual address of global variable c in the ELF file. 
 
-This is problematic because my ELF loader uses mmap(), so the OS loads the program at a completely different base address 
-(on my machine the base address is 0x7f619835d300). This means the actual runtime address of c should be somewhere inside 
+This is problematic because my ELF loader uses mmap(), so the OS loads the program at a completely different base address (on my machine the base address is 0x7f619835d300). This means the actual runtime address of c should be somewhere inside 
 that mapped region, not at 0x201004. 
 
 So when the instruction tries to read from 0x201004, nothing is mapped there in the current process, and the program crashes with a segmentation fault.
+
+/////////////////////////// PART 3 ///////////////////////////
+
+To implement relocation, I started by loading the section header table and iterating through it to locate relocation sections (SHT_RELA). These entries tell the loader that a specific 8-byte value inside the loaded memory must be adjusted based on where the binary was actually loaded.
+
+Each relocation entry provides r_offset: the ELF virtual address of the 8-byte location that needs to be patched and r_addend: the original ELF virtual address that was written there. To apply relocation, I compute the runtime address of the location to patch using:
+
+location = load_base + (r_offset - min_vaddr)
+
+Then I compute the corrected runtime value that should be written there:
+
+value = load_base + (r_addend - min_vaddr)
+
+Finally, I overwrite the old absolute address with the corrected one:
+
+*location = value
+
+This effectively shifts all absolute references from the original linked virtual address space into the new runtime address space chosen by mmap().
+
