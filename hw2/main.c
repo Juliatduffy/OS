@@ -1,4 +1,12 @@
-// Homework 2 - ELF
+// Homework 2 - ELF Loader
+// Julia Duffy
+//
+// This program:
+//   1) Reads an ELF file from disc
+//   2) Allocates memory in memory for the file
+//   3) Copies segments into memory
+//   4) Jumps to the entry point of the code
+//   5) Handles relocation (if we are dynamically linking)
 //
 // Useful materials:
 // - https://refspecs.linuxfoundation.org/elf/elf.pdf
@@ -8,6 +16,7 @@
 // - https://maskray.me/blog/2024-01-14-exploring-object-file-formats
 
 #ifndef __x86_64__
+// This loader only works on x86-64.
 #error This code requires x86-64 support
 #endif
 
@@ -22,44 +31,55 @@
 #include <unistd.h>
 #include <stddef.h>
 
+// These structs hold imporant metadata from the ELF file being loaded.
+// Instead of using elf.h in this file we have a simplified version
+
 // ## Definitions
 //
 // Simplified from <elf.h> so things are easier to grok:
 
 #ifndef Elf64_Ehdr
+
+// This will hold the base address where we mmap the binary.
+// Everything we load will live relative to this pointer.
 void *load_base;
+
 typedef struct {
     uint64_t r_offset;
     uint64_t r_info;
     int64_t  r_addend;
 } Elf64_Rela;
+
 // ### ELF Header
+// ELF header
 typedef struct {
-    uint8_t  e_ident[16];
+    uint8_t  e_ident[16];   // magic bytes + format info
     uint16_t e_type;
     uint16_t e_machine;
     uint32_t e_version;
-    uint64_t e_entry;
-    uint64_t e_phoff;
-    uint64_t e_shoff;
+    uint64_t e_entry;       // virtual address of entry point
+    uint64_t e_phoff;       // file offset of program header table
+    uint64_t e_shoff;       // file offset of section header table
     uint32_t e_flags;
     uint16_t e_ehsize;
-    uint16_t e_phentsize;
-    uint16_t e_phnum;
+    uint16_t e_phentsize;   // size of one program header
+    uint16_t e_phnum;       // number of program headers
     uint16_t e_shentsize;
     uint16_t e_shnum;
     uint16_t e_shstrndx;
 } Elf64_Ehdr;
 
 // ### Program Header
+// Program header
+// This table describes the segments that the loader will load into memory
 typedef struct {
-    uint32_t p_type;
+    uint32_t p_type;     // PT_LOAD means load into memory
     uint32_t p_flags;
-    uint64_t p_offset;
-    uint64_t p_vaddr;
+    uint64_t p_offset;   // file offset
+    uint64_t p_vaddr;    // expected virtual address
     uint64_t p_paddr;
-    uint64_t p_filesz;
-    uint64_t p_memsz;
+    uint64_t p_filesz;   // bytes in file
+    uint64_t p_memsz;    // bytes in memory (can be different from file bc of alignment)
     uint64_t p_align;
 } Elf64_Phdr;
 
@@ -108,6 +128,7 @@ typedef struct {
 
 #define PAGE_SIZE 4096
 
+// Helper for printing debug messages
 void LOG(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
@@ -115,6 +136,7 @@ void LOG(const char *fmt, ...) {
     va_end(args);
 }
 
+// Print error message and crash
 void ABORT(const char *fmt, ...) {
     va_list args;
     va_start(args, fmt);
@@ -123,10 +145,13 @@ void ABORT(const char *fmt, ...) {
     abort();
 }
 
+// Align size to page boundary. mmap allocates memory in page-sized chunks.
 static size_t page_align(size_t v) {
     return (v + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 }
 
+// This function is used to load an array of entries from the file into 
+// loader memory. It is used to access our program headers and section headers
 void *load_multiple(FILE *f, size_t offset, size_t size,
                     size_t entry_size, size_t *num_ptr) {
     if (size % entry_size) {
@@ -187,6 +212,7 @@ int main(int argc, char* argv[]) {
     const char *filename = NULL;
     const char *funcname = NULL;
 
+    // parse input
     if (argc < 2 || argc > 3) {
         ABORT("Usage: %s <elf file name> [function name]\n", argv[0]);
     }
@@ -207,32 +233,44 @@ int main(int argc, char* argv[]) {
     size_t max_vaddr = 0;
     size_t min_vaddr = UINT64_MAX;
 
+    // Open the ELF file and read the raw bytes from disk
     FILE* f = fopen(filename, "r");
     if (!f) {
         ABORT("open failed\n");
     }
 
+    // Read the ELF header
     fread(&elf, sizeof(Elf64_Ehdr), 1, f);
 
+    // Make sure program header size is correct
     if (elf.e_phentsize != sizeof(Elf64_Phdr)) {
         ABORT("Unexpected PHDR size\n");
     }
 
+    // Load all program headers
     Elf64_Phdr *phs =
         load_multiple(f, elf.e_phoff,
                       elf.e_phnum * sizeof(Elf64_Phdr),
                       sizeof(Elf64_Phdr), NULL);
 
+    // We now need to figure out how large of a memory block we must allocate to hold all PT_LOAD segments
+    // Loop over program headers to find smallest and largest VA.
+    // We only care about PT_LOAD entries
     for (int i = 0; i < elf.e_phnum; ++i) {
         if (phs[i].p_type != PT_LOAD) continue;
+
+        // store smallest virtual address.
         if (phs[i].p_vaddr < min_vaddr){
             min_vaddr = phs[i].p_vaddr;
         }
+
+        // store highest end address
         if (phs[i].p_vaddr + phs[i].p_memsz > max_vaddr){
             max_vaddr = phs[i].p_vaddr + phs[i].p_memsz;
         }
     }
 
+    // Allocate a chunk of virtual memory for our program
     load_base = mmap(NULL, page_align(max_vaddr - min_vaddr),
                      PROT_READ | PROT_WRITE | PROT_EXEC,
                      MAP_ANONYMOUS | MAP_PRIVATE, 0, 0); // Allocate Memory
@@ -240,88 +278,114 @@ int main(int argc, char* argv[]) {
     printf("entry runtime address = %p\n",
        (uint8_t*)load_base + (elf.e_entry - min_vaddr));
 
+    // Now copy each loadable segment into memory.
     for (int i = 0; i < elf.e_phnum; i++) {
         if (phs[i].p_type != PT_LOAD) continue;
+
+        // Compute where this segment should go in our mmap.
         void *seg = (uint8_t *)load_base + (phs[i].p_vaddr - min_vaddr);
 
+        // Seek to file offset and copy raw bytes.
         fseek(f, phs[i].p_offset, SEEK_SET);
         fread(seg, 1, phs[i].p_filesz, f);
 
+        // If memory size > file size, zero the extra bytes
         if (phs[i].p_memsz > phs[i].p_filesz) {
             memset((seg+ phs[i].p_filesz), 0 , phs[i].p_memsz - phs[i].p_filesz);
         }
     }
     free(phs);
 
+    // Compute runtime entry address
     uint8_t *addr = (uint8_t*)load_base + (elf.e_entry - min_vaddr);
+
+    // cast the addr to a function ptr
     int (*entry_point)(int,int) = (int(*)(int,int)) addr;
 
+    // Jump into the loaded code.
     if (entry_point) {
             add = entry_point;
             ret = add(1, 2);
             printf("add:%d\n", ret);
     }
-    return 0; 
-//     // ########################################################### 
-//         // PERFORM RELOCATION BELOW (NEEDED FOR elf1.c)
-//         // Below sections can be commented out for Part 1, as no relocations are applied 
-//     // ###########################################################
+    return 0;
 
-//     if (elf.e_shentsize != sizeof(Elf64_Shdr)) {
-//         ABORT("Unexpected SHDR size\n");
-//     }
+    // ###########################################################
+        // PERFORM RELOCATION BELOW (NEEDED FOR elf1.c)
+        // Below sections can be commented out for Part 1, as no relocations are applied
+    // ###########################################################
 
-//     Elf64_Shdr *shs =
-//         load_multiple(f, elf.e_shoff, elf.e_shnum * sizeof(Elf64_Shdr), sizeof(Elf64_Shdr), NULL);
+    if (elf.e_shentsize != sizeof(Elf64_Shdr)) {
+        ABORT("Unexpected SHDR size\n");
+    }
 
-//     size_t relnum = 0, num_syms = 0, relanum = 0;
-//     Elf64_Rel *rels = NULL;
-//     Elf64_Sym *syms = NULL;
-//     Elf64_Rela *relas = NULL;
-//     char *strtab = NULL;
-//     bool string_table = false;
+    Elf64_Shdr *shs =
+        load_multiple(f, elf.e_shoff, elf.e_shnum * sizeof(Elf64_Shdr), sizeof(Elf64_Shdr), NULL);
 
-//     for (int i = 0; i < elf.e_shnum; i++) {
-//         // Loads the ELF section headers and extracts relocation, symbol table, and string table sections
-//         Elf64_Shdr *sh = shs + i;
-//         switch (sh->sh_type) {
-//             case SHT_REL:
-//                 // TO DO...
-//             case SHT_SYMTAB:
-//                 // TO DO...
-//             case SHT_STRTAB:
-//                 // TO DO...
-//   }
-//     }
-//     free(shs);
+    // INITIALIZE VARIABLES FOR RELOCATION:
+
+    // counters for rels, relas, syms we need these for do malloc/load_multiple 
+    // where we are givem a pointer to an array, and we need to know how far to loop
+    size_t relnum = 0, num_syms = 0, relanum = 0;
+
+    // rels and relas are both pointers to an array of relocation entries from SHT_REL and SHT_RELA 
+    // relas entries have an with an explicit addend (r_addend) and is most common in xv6. In rels 
+    // entries we would have to compute the addend ourselves. addend = offset into virtual memory
+    Elf64_Rela *relas = NULL;
+    Elf64_Rel *rels = NULL;
+
+    // Pointer to the symbol table SHT_SYMTAB. In some relocations we will be given an index into 
+    // this table to relocate however R_X86_64_RELATIVE usually does not need symbols
+    Elf64_Sym *syms = NULL;
+
+    // Pointer to the string table that matches the symbol table
+    // usually a symbol name is read as: &strtab[syms[i].st_name]
+    char *strtab = NULL;
+
+    // ELF files can contain multiple SHT_STRTAB sections. This flag is used to track whether 
+    // we already found the string table we want, so we don’t accidentally overwrite it
+    bool string_table = false;
+
+    // Loads the ELF section headers and extracts relocation, symbol table, and string table sections
+    // This is important for the linker to be able to do relocation.
+    for (int i = 0; i < elf.e_shnum; i++) {
+        Elf64_Shdr *sh = shs + i;
+        switch (sh->sh_type) {
+            case SHT_REL:
+                // TO DO...
+            case SHT_SYMTAB:
+                // TO DO...
+            case SHT_STRTAB:
+                // TO DO...
+  }
+    }
+    free(shs);
 
 
-//     uint64_t delta = (uint64_t)load_base - min_vaddr;
+    uint64_t delta = (uint64_t)load_base - min_vaddr;
 
-//     if (relas) {
-//         for (size_t j = 0; j < relanum; ++j) {
-//             if (type == R_X86_64_RELATIVE) {
-//                 // Apply relocations
-//             }
-//         }
-//         free(relas);
-//     }
+    if (relas) {
+        for (size_t j = 0; j < relanum; ++j) {
+            if (type == R_X86_64_RELATIVE) {
+                // Apply relocations
+            }
+        }
+        free(relas);
+    }
 
-//     fclose(f);
+    fclose(f);
 
-//     LOG("Loaded binary\n");
+    LOG("Loaded binary\n");
 
-//     // Call Funtion, add or linear_transform
-//     // Example:
-//     // if (strcmp(funcname, "add") == 0) {
-//     //     add = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
-//     //     ret = add(1, 2);
-//     // } else if (strcmp(funcname, "linear_transform") == 0) {
-//     //     linear_transform = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
-//     //     ret = linear_transform(4);
-//     // }
+    // Call Funtion, add or linear_transform
+    // Example:
+    // if (strcmp(funcname, "add") == 0) {
+    //     add = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
+    //     ret = add(1, 2);
+    // } else if (strcmp(funcname, "linear_transform") == 0) {
+    //     linear_transform = get_sm(syms, strtab, num_syms, funcname, min_vaddr);
+    //     ret = linear_transform(4);
+    // }
 
-//     return 0; 
+    return 0;
 }
-
-// vim: et:ts=4:sw=4
