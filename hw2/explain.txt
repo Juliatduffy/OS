@@ -1,0 +1,23 @@
+When running elf1, the program crashes with a segmentation fault at the following instruction:
+-> 0x7ffff77f5311: mov eax, DWORD PTR [rax]
+
+Right before this, the following instruction is executed:
+-> movabs rax, 0x201004
+
+which is just loading the value 0x201004 into rax. By disassembling the memory in this region, you can 
+determine that:
+
+b = 0x201000
+c = 0x201004
+d = 0x201008
+
+where a, b, and c are global variables in elf1.c. This makes sense when you use readelf to investigate the elf header. 
+By looking at the ELF header you can see that in our program .data starts at 0x201000 and .bss starts at 0x201008. 
+
+So in the line that causes the program to crash, 0x201004 is the virtual address of global variable c in the ELF file. 
+
+This is problematic because my ELF loader uses mmap(), so the OS loads the program at a completely different base address 
+(on my machine the base address is 0x7f619835d300). This means the actual runtime address of c should be somewhere inside 
+that mapped region, not at 0x201004. 
+
+So when the instruction tries to read from 0x201004, nothing is mapped there in the current process, and the program crashes with a segmentation fault.

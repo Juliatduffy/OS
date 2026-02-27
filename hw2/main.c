@@ -226,10 +226,10 @@ int main(int argc, char* argv[]) {
     for (int i = 0; i < elf.e_phnum; ++i) {
         if (phs[i].p_type != PT_LOAD) continue;
         if (phs[i].p_vaddr < min_vaddr){
-            // TO DO...
+            min_vaddr = phs[i].p_vaddr;
         }
         if (phs[i].p_vaddr + phs[i].p_memsz > max_vaddr){
-            // TO DO...
+            max_vaddr = phs[i].p_vaddr + phs[i].p_memsz;
         }
     }
 
@@ -237,7 +237,8 @@ int main(int argc, char* argv[]) {
                      PROT_READ | PROT_WRITE | PROT_EXEC,
                      MAP_ANONYMOUS | MAP_PRIVATE, 0, 0); // Allocate Memory
 
-    
+    printf("entry runtime address = %p\n",
+       (uint8_t*)load_base + (elf.e_entry - min_vaddr));
 
     for (int i = 0; i < elf.e_phnum; i++) {
         if (phs[i].p_type != PT_LOAD) continue;
@@ -247,10 +248,13 @@ int main(int argc, char* argv[]) {
         fread(seg, 1, phs[i].p_filesz, f);
 
         if (phs[i].p_memsz > phs[i].p_filesz) {
-            // TO DO...
+            memset((seg+ phs[i].p_filesz), 0 , phs[i].p_memsz - phs[i].p_filesz);
         }
     }
     free(phs);
+
+    uint8_t *addr = (uint8_t*)load_base + (elf.e_entry - min_vaddr);
+    int (*entry_point)(int,int) = (int(*)(int,int)) addr;
 
     if (entry_point) {
             add = entry_point;
