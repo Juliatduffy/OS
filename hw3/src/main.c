@@ -1,6 +1,64 @@
+/*
+Operating Systems - Homework 3
+University of Utah
+
+Julia Duffy
+3/19/2026
+*/
+
 #include "console.h"
 #include "types.h"
 #include "mmu.h"
+
+static void halt(void);
+static void write_cr3(uint64 val);
+
+int main(void)
+{
+    static __attribute__((__aligned__(PGSIZE))) pml4e_t pml4[NPML4ENTRIES];
+    static __attribute__((__aligned__(PGSIZE))) pdpte_t pdpt[NPDENTRIES];  
+    static __attribute__((__aligned__(PGSIZE))) pde_t pd[NPDENTRIES];  
+    static __attribute__((__aligned__(PGSIZE))) pte_t pte_0[NPTENTRIES];   
+    static __attribute__((__aligned__(PGSIZE))) pte_t pte_1[NPTENTRIES];   
+    static __attribute__((__aligned__(PGSIZE))) pte_t pte_2[NPTENTRIES];   
+    static __attribute__((__aligned__(PGSIZE))) pte_t pte_3[NPTENTRIES];   
+
+    pml4 [0] = (uint64)pdpt | PTE_P | PTE_W;
+    pdpt [0] = (uint64)pd | PTE_P | PTE_W;
+    pd[0] = (uint64)pte_0 | PTE_P | PTE_W;
+    pd[1] = (uint64)pte_1 | PTE_P | PTE_W;
+    pd[2] = (uint64)pte_2 | PTE_P | PTE_W;
+    pd[3] = (uint64)pte_3 | PTE_P | PTE_W;
+
+    pte_t* ptes[] = {pte_0, pte_1, pte_2, pte_3};
+
+    uint64 base = 0;
+    for(int i = 0; i < 4; i++){
+        pte_t* curr_table = ptes[i];
+        for(int j = 0; j < NPTENTRIES; j++){
+            curr_table[j] = base | PTE_P | PTE_W;  
+            base += PGSIZE;
+        }
+    }
+
+    write_cr3((uint64)pml4);
+    
+    // Initialize the console
+    uartinit(); 
+    printk("Hello from C\n");
+
+    // This test code touches 32 pages in the range 0 to 8MB
+    int sum = 0;
+    for (int i = 0; i < 64; i++) {
+        uint64 addr = (uint64)i * 4096ULL * 32ULL;
+        int *p = (int *)(uint64)addr;
+        sum += *p; 
+                
+        printk("page\n"); 
+    }
+    halt(); 
+    return sum; 
+}
 
 static inline void halt(void)
 {
@@ -10,29 +68,5 @@ static inline void halt(void)
 static inline void write_cr3(uint64 val)
 {
     asm volatile("movq %0,%%cr3" : : "r" (val));
-}
-
-int main(void)
-{
-    int i; 
-    int sum = 0;
-
-    // Initialize the page table here
-
-    // Initialize the console
-    uartinit(); 
-
-    printk("Hello from C\n");
-
-    // This test code touches 32 pages in the range 0 to 8MB
-    for (i = 0; i < 64; i++) {
-        uint64 addr = (uint64)i * 4096ULL * 32ULL;
-        int *p = (int *)(uint64)addr;
-        sum += *p; 
-                
-        printk("page\n"); 
-    }
-    halt(); 
-    return sum; 
 }
 
