@@ -1,4 +1,7 @@
+# Compiled loader and test ELFs (keep the sources)
 elf*
-*.o
 main
 !*.c
+
+# Stray shell output
+/2

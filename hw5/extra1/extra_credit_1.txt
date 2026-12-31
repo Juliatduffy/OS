@@ -1,0 +1,42 @@
+/////////////////////////// PART 1 ///////////////////////////
+
+When the disk gets fuller, writes get slower because of the way balloc() finds a free block. The current implementation does a linear scan over the bitmap starting from block 0 every single time a new block is needed:
+
+    for(b = 0; b < sb.size; b += BPB){
+      bp = bread(dev, BBLOCK(b, sb));
+      for(bi = 0; bi < BPB && b + bi < sb.size; bi++){
+        ...
+        if((bp->data[bi/8] & m) == 0){  // is block free?
+          ...
+        }
+      }
+    }
+
+So if k blocks are already allocated, balloc() has to walk past k "in use" bits before it can hand out the (k+1)th block. Allocating a single 8MB file means doing this k+1 times where k climbs from a few hundred up to ~16000. Every new block costs more than the last one. The cost of a write becomes effectively quadratic in the number of blocks already on disk.
+
+This makes sense when you think about what bread() is doing under the hood. Reading bitmap block 0, then 1, then 2, ... means going through the buffer cache and the log, which is much slower than just remembering where we left off.
+
+/////////////////////////// PART 2 ///////////////////////////
+
+The mitigation is to keep a "next free block" hint and start the scan there instead of restarting from block 0. The hint is just a small piece of in-memory state that gets advanced past every block balloc() hands out, and lowered back down whenever bfree() releases something earlier in the bitmap.
+
+This effectively turns the linear scan into an amortized O(1) operation across a sequence of allocations. We still have to scan the bitmap to find the very first free block, but after that each new allocation only has to look at the next bit. Falling back to a full scan only happens on wraparound, which is rare unless the disk is genuinely close to full.
+
+/////////////////////////// PART 3 ///////////////////////////
+
+The other speedup comes from log.c. Every block written to disk in xv6 is actually written twice: once into the log via log_write(), and again into its real location when commit() runs install_trans(). On top of that, the constant MAXOPBLOCKS caps how many blocks any one filesystem operation is allowed to dirty. In param.h:
+
+    #define MAXOPBLOCKS  10
+    #define LOGSIZE      (MAXOPBLOCKS*3)
+
+Inside file.c, filewrite() uses MAXOPBLOCKS to decide how big a chunk of a write it can put inside one begin_op()/end_op() transaction:
+
+    int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;
+
+With MAXOPBLOCKS=10 that comes out to about 1536 bytes per transaction. So a 64KB write from big.c is being chopped up into ~43 transactions, and each transaction pays the full cost of writing the log header, copying blocks into the log, fsyncing, then copying them back to their real homes.
+
+This is problematic because the per-transaction overhead is the dominant cost. The fix is to bump MAXOPBLOCKS (and therefore LOGSIZE and NBUF) so that each transaction can absorb a much bigger slice of the write. The only constraint is that the log header still has to fit in a single block:
+
+    if (sizeof(struct logheader) >= BSIZE) panic("initlog: too big logheader");
+
+The logheader is one int n plus an array of LOGSIZE ints, so LOGSIZE has to stay below 127. Bumping MAXOPBLOCKS from 10 to 30 gives LOGSIZE=90, which is comfortably below the ceiling, and shrinks the number of commits per 64KB write from ~43 down to ~10. That is a big win because each commit was the slow part to begin with.

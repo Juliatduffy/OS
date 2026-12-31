@@ -1,0 +1,16 @@
+# Build output
+*.o
+*.d
+*.asm
+*.sym
+*.img
+*.iso
+*.bin
+a.out
+
+# Logs, archives, and NFS/editor leftovers
+*.log
+*.zip
+*.tar.gz
+.nfs*
+*~

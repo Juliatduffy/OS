@@ -1,0 +1,52 @@
+/////////////////////////// PART 1 ///////////////////////////
+
+In Part 1, I bumped MAXOPBLOCKS in param.h so that each filesystem transaction can absorb more blocks before having to commit. The new values are:
+
+    #define MAXOPBLOCKS  30
+    #define LOGSIZE      (MAXOPBLOCKS*3)   // = 90
+    #define NBUF         (MAXOPBLOCKS*3)   // = 90
+
+I picked 30 because LOGSIZE has to stay under 127 in order for the on-disk log header to fit inside a single 512 byte block. The check that enforces this is in initlog():
+
+    if (sizeof(struct logheader) >= BSIZE) panic("initlog: too big logheader");
+
+struct logheader is one int n plus an array of LOGSIZE ints, so the constraint is 4 + 4*LOGSIZE < 512, which means LOGSIZE < 127. With MAXOPBLOCKS=30 we get LOGSIZE=90, safely under the ceiling.
+
+The reason this speeds up writes is that filewrite() in file.c sizes each begin_op()/end_op() transaction off MAXOPBLOCKS:
+
+    int max = ((MAXOPBLOCKS-1-1-2) / 2) * BSIZE;
+
+With MAXOPBLOCKS=10 that was 1536 bytes per transaction. With MAXOPBLOCKS=30 it is 6656 bytes per transaction. A 64KB write from big.c used to be chopped into ~43 commits and is now chopped into ~10. Each commit is what writes the log to disk and then copies blocks back to their real homes, so cutting the commit count by ~4x is roughly a 4x speedup on big writes.
+
+/////////////////////////// PART 2 ///////////////////////////
+
+In Part 2, I changed balloc() in fs.c to use a freeblock_hint instead of restarting the bitmap scan from block 0 every call. The hint is a static uint inside fs.c:
+
+    static uint freeblock_hint = 0;
+
+balloc() now starts its scan at the bitmap block containing the hint, advances the hint past every block it hands out, and wraps around to 0 only if it walks the whole bitmap without finding a free bit. bfree() lowers the hint back down whenever it frees a block earlier than the current hint:
+
+    if(b < freeblock_hint)
+      freeblock_hint = b;
+
+This effectively turns balloc() from O(blocks already allocated) into amortized O(1) across a stream of allocations. Without this, writing an 8MB file (which needs ~16000 block allocations) was paying a quadratic penalty as the scan got longer and longer.
+
+/////////////////////////// PART 3 ///////////////////////////
+
+In Part 3, I tracked down the panics and failed assertions that came up while making these changes work. Three things mattered:
+
+1. The logheader check in initlog() (described above). LOGSIZE=90 is fine; LOGSIZE=128 would panic at boot.
+
+2. The bitmap block count in mkfs.c:
+
+    int nbitmap = FSSIZE/(BSIZE*8) + 1;
+
+   With the new FSSIZE = 128*128*16 = 262144, this comes out to 65 bitmap blocks, which is what the kernel's BBLOCK macro expects, so no change was needed here. It was easy to miss that this could break.
+
+3. The MAXFILE assertion at the top of writei():
+
+    if(off + n > MAXFILE*BSIZE)
+      return -1;
+
+   With MAXFILE = 128*2048, that ceiling is 128MB, well above anything big.c will produce.
+

@@ -1,3 +1,13 @@
-/test.txt
-/tsh.c
+# Compiled shell
+/sh
 /utsh
+/tsh.c
+
+# Files created while testing the shell
+*.txt
+/2
+/.vscode/2
+/cat
+/cowsay
+/dummy/
+/subfolder/

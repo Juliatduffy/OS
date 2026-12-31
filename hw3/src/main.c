@@ -30,15 +30,22 @@ int main(void)
     pd[2] = (uint64)pte_2 | PTE_P | PTE_W;
     pd[3] = (uint64)pte_3 | PTE_P | PTE_W;
 
-    pte_t* ptes[] = {pte_0, pte_1, pte_2, pte_3};
-
     uint64 base = 0;
-    for(int i = 0; i < 4; i++){
-        pte_t* curr_table = ptes[i];
-        for(int j = 0; j < NPTENTRIES; j++){
-            curr_table[j] = base | PTE_P | PTE_W;  
-            base += PGSIZE;
-        }
+    for (int j = 0; j < NPTENTRIES; j++) {
+        pte_0[j] = base | PTE_P | PTE_W;
+        base += PGSIZE;
+    }
+    for (int j = 0; j < NPTENTRIES; j++) {
+        pte_1[j] = base | PTE_P | PTE_W;
+        base += PGSIZE;
+    }
+    for (int j = 0; j < NPTENTRIES; j++) {
+        pte_2[j] = base | PTE_P | PTE_W;
+        base += PGSIZE;
+    }
+    for (int j = 0; j < NPTENTRIES; j++) {
+        pte_3[j] = base | PTE_P | PTE_W;
+        base += PGSIZE;
     }
 
     write_cr3((uint64)pml4);
@@ -47,15 +54,13 @@ int main(void)
     uartinit(); 
     printk("Hello from C\n");
 
-    // This test code touches 32 pages in the range 0 to 8MB
-    int sum = 0;
+    volatile int sum = 0;
     for (int i = 0; i < 64; i++) {
         uint64 addr = (uint64)i * 4096ULL * 32ULL;
-        int *p = (int *)(uint64)addr;
-        sum += *p; 
-                
-        printk("page\n"); 
+        volatile int *p = (volatile int *)addr;
+        sum += *p;
     }
+
     halt(); 
     return sum; 
 }
